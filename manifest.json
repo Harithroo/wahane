@@ -4,8 +4,8 @@
   "description": "A local-first vehicle maintenance command center for owners with multiple vehicles.",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#f3efe7",
-  "theme_color": "#153243",
+  "background_color": "#0e1511",
+  "theme_color": "#0e1511",
   "icons": [
     {
       "src": "./public/icon-192.svg",
