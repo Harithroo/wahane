@@ -1,10 +1,13 @@
-const CACHE_NAME = "wahane-cache-v5";
+const CACHE_NAME = "wahane-cache-v6";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
+  "./guide-data.js",
   "./app.js",
+  "./features.js",
   "./manifest.json",
+  "./public/icons.woff2",
   "./public/icon-192.svg",
   "./public/icon-512.svg"
 ];
@@ -35,7 +38,7 @@ self.addEventListener("fetch", (event) => {
   if (NETWORK_FIRST.includes(event.request.destination)) {
     event.respondWith(
       fetch(event.request).then(cachePut).catch(() =>
-        caches.match(event.request).then((cached) => cached || caches.match("./index.html"))
+        caches.match(event.request, { ignoreSearch: true }).then((cached) => cached || (event.request.destination === "document" ? caches.match("./index.html") : Response.error()))
       )
     );
     return;
@@ -44,7 +47,7 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     caches.match(event.request).then((cached) => {
       if (cached) return cached;
-      return fetch(event.request).then(cachePut).catch(() => caches.match("./index.html"));
+      return fetch(event.request).then(cachePut).catch(() => Response.error());
     })
   );
 });

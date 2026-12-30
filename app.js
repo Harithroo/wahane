@@ -1,5 +1,19 @@
 const STORAGE_KEY = "wahane-state-v1";
-const TODAY = new Date().toISOString().slice(0, 10);
+
+// Calendar dates are local. toISOString() would give yesterday's date in the
+// early morning anywhere east of UTC (e.g. Sri Lanka).
+function localDate(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function addDays(dateText, days) {
+  const date = new Date(`${dateText}T00:00:00`);
+  date.setDate(date.getDate() + days);
+  return localDate(date);
+}
+
+let TODAY = localDate();
 
 const defaultState = {
   user: {
@@ -9,8 +23,12 @@ const defaultState = {
     unitDistance: "km",
     currency: "LKR",
     reminderPreference: "push-ready",
-    lastSyncedAt: null
+    lastSyncedAt: null,
+    theme: "dark",
+    textSize: "normal",
+    accent: "emerald"
   },
+  isDemo: false,
   activeView: "dashboard",
   activeVehicleId: null,
   vehicles: [],
@@ -19,6 +37,9 @@ const defaultState = {
   expenses: [],
   reminders: [],
   serviceCenters: [],
+  trips: [],
+  documents: [],
+  odometerReadings: [],
   statsRange: "all",
   syncQueue: []
 };
@@ -27,6 +48,8 @@ function id(prefix) {
   return `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+let stateLoadFailed = false;
+
 function loadState() {
   const raw = localStorage.getItem(STORAGE_KEY);
   if (raw) {
@@ -34,127 +57,72 @@ function loadState() {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object") {
         return {
-          ...defaultState,
+          ...structuredClone(defaultState),
           ...parsed,
           user: { ...defaultState.user, ...(parsed.user || {}) }
         };
       }
     } catch {
+      stateLoadFailed = true;
+      // Keep the unreadable copy so it isn't overwritten by the next save.
+      localStorage.setItem(`${STORAGE_KEY}-unreadable`, raw);
       console.warn("Stored data was corrupted; starting fresh. Restore from an exported backup if you have one.");
     }
   }
+  return structuredClone(defaultState);
+}
 
-  const seed = {
-    ...defaultState,
+// Sample garage, only loaded when the user asks for it. Dates are relative to
+// today so it never looks stale.
+function demoState() {
+  const ago = (days) => addDays(TODAY, -days);
+  const fuelLogs = [];
+  let odometer = 34200;
+  for (let index = 0; index < 13; index += 1) {
+    const distance = 330 + (index * 37) % 90;
+    odometer += distance;
+    const quantity = Math.round((distance / (12.4 + ((index * 7) % 5) * 0.45)) * 100) / 100;
+    fuelLogs.push({ id: `demo-fuel-${index}`, vehicleId: "demo-1", date: ago(312 - index * 25), odometer, quantity, totalCost: Math.round(quantity * 305), station: index % 2 ? "IOC Kandy Rd" : "Ceypetco Nugegoda", partial: false, missedFillUp: false, notes: "" });
+  }
+  const service = (key, days, serviceType, category, reading, totalCost, notes, vehicleId = "demo-1") => ({
+    id: `demo-maint-${key}`, vehicleId, serviceType, category, performedAt: ago(days), odometer: reading, totalCost, notes, serviceCenterId: "demo-center", nextDueDate: "", nextDueMileage: ""
+  });
+  const currentOdometer = odometer + 120;
+  return {
+    ...structuredClone(defaultState),
+    user: { ...state.user },
+    isDemo: true,
+    activeVehicleId: "demo-1",
     vehicles: [
-      {
-        id: "vehicle-1",
-        ownerId: "guest-user",
-        nickname: "Daily Driver",
-        make: "Honda",
-        model: "Civic",
-        year: 2020,
-        plate: "GH-2020",
-        fuelType: "Gasoline",
-        purchaseDate: "2022-03-12",
-        currentOdometer: 38420,
-        defaultServiceIntervals: {
-          days: 180,
-          mileage: 5000
-        },
-        status: "healthy"
-      },
-      {
-        id: "vehicle-2",
-        ownerId: "guest-user",
-        nickname: "Weekend SUV",
-        make: "Subaru",
-        model: "Forester",
-        year: 2018,
-        plate: "WKND-88",
-        fuelType: "Gasoline",
-        purchaseDate: "2021-08-09",
-        currentOdometer: 61200,
-        defaultServiceIntervals: {
-          days: 180,
-          mileage: 6000
-        },
-        status: "due-soon"
-      }
+      { id: "demo-1", nickname: "Daily driver", make: "Honda", model: "Civic", year: 2020, plate: "CAB-2020", fuelType: "Petrol", vehicleType: "Car", purchaseDate: "2022-03-12", currentOdometer, defaultServiceIntervals: { days: 180, mileage: 5000 } },
+      { id: "demo-2", nickname: "Weekend bike", make: "Yamaha", model: "FZ", year: 2019, plate: "BFX-8810", fuelType: "Petrol", vehicleType: "Motorcycle", purchaseDate: "2021-08-09", currentOdometer: 21350, defaultServiceIntervals: { days: 120, mileage: 3000 } }
     ],
+    fuelLogs,
     maintenanceRecords: [
-      {
-        id: "maint-1",
-        vehicleId: "vehicle-1",
-        serviceType: "Oil Change",
-        performedAt: "2026-03-21",
-        odometer: 36200,
-        totalCost: 79.99,
-        notes: "Synthetic oil and filter replacement.",
-        serviceCenterId: "center-1",
-        nextDueDate: "2026-09-21",
-        nextDueMileage: 41200
-      },
-      {
-        id: "maint-2",
-        vehicleId: "vehicle-2",
-        serviceType: "Brake Inspection",
-        performedAt: "2026-01-12",
-        odometer: 58950,
-        totalCost: 145.0,
-        notes: "Front pads at 40 percent.",
-        serviceCenterId: "center-2",
-        nextDueDate: "2026-07-12",
-        nextDueMileage: 64950
-      }
+      service(1, 170, "Oil change", "Service", 36350, 18500, "Synthetic oil and filter."),
+      service(2, 96, "Brake pads", "Repair", 37500, 24000, "Front pads replaced."),
+      service(3, 290, "Full service", "Service", 34900, 32500, "Plugs, filters and fluids."),
+      service(4, 60, "Chain and sprocket", "Repair", 20800, 9500, "", "demo-2")
+    ],
+    expenses: [
+      { id: "demo-exp-1", vehicleId: "demo-1", expenseType: "Insurance", date: ago(140), odometer: "", totalCost: 46000, vendor: "", notes: "" },
+      { id: "demo-exp-2", vehicleId: "demo-1", expenseType: "Tyres", date: ago(40), odometer: currentOdometer - 500, totalCost: 58000, vendor: "Kusum Tyres", notes: "Two front tyres" }
     ],
     reminders: [
-      {
-        id: "rem-1",
-        vehicleId: "vehicle-1",
-        title: "Tire Rotation",
-        relatedServiceType: "Tires",
-        dueDate: "2026-05-15",
-        dueMileage: 39200,
-        status: "due-soon",
-        leadTime: 14,
-        snoozedUntil: ""
-      },
-      {
-        id: "rem-2",
-        vehicleId: "vehicle-2",
-        title: "Registration Renewal",
-        relatedServiceType: "Registration",
-        dueDate: "2026-04-25",
-        dueMileage: "",
-        status: "overdue",
-        leadTime: 21,
-        snoozedUntil: ""
-      }
+      { id: "demo-rem-1", vehicleId: "demo-1", title: "Oil change", relatedServiceType: "Oil change", dueDate: addDays(TODAY, 10), dueMileage: 41350, leadTime: 14, snoozedUntil: "", recurring: true, intervalDays: 180, intervalMileage: 5000, lastDoneDate: ago(170), lastDoneMileage: 36350 },
+      { id: "demo-rem-2", vehicleId: "demo-2", title: "Chain lube", relatedServiceType: "Chain lube", dueDate: ago(4), dueMileage: "", leadTime: 7, snoozedUntil: "", recurring: true, intervalDays: 30, intervalMileage: 0, lastDoneDate: ago(34), lastDoneMileage: "" }
+    ],
+    documents: [
+      { id: "demo-doc-1", vehicleId: "demo-1", docType: "Insurance", number: "", expiryDate: addDays(TODAY, 225), leadTime: 30, notes: "" },
+      { id: "demo-doc-2", vehicleId: "demo-1", docType: "Revenue licence", number: "", expiryDate: addDays(TODAY, 21), leadTime: 30, notes: "" }
     ],
     serviceCenters: [
-      {
-        id: "center-1",
-        ownerId: "guest-user",
-        name: "Metro Lube",
-        phone: "+1 555 0101",
-        addressText: "15 East Broad St",
-        notes: "Quick weekday appointments."
-      },
-      {
-        id: "center-2",
-        ownerId: "guest-user",
-        name: "Summit Auto Care",
-        phone: "+1 555 0199",
-        addressText: "88 Lakeview Ave",
-        notes: "Best for inspection and brakes."
-      }
+      { id: "demo-center", name: "Metro Auto Care", phone: "011 255 0101", addressText: "Nugegoda", notes: "" }
     ],
-    activeVehicleId: "vehicle-1"
+    trips: [
+      { id: "demo-trip-1", vehicleId: "demo-1", date: ago(3), distance: 24.6, durationMinutes: 48, purpose: "Work", notes: "", source: "manual" }
+    ]
   };
-
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
-  return seed;
 }
 
 let state = loadState();
@@ -168,16 +136,10 @@ const els = {
   statsRangeSelect: document.getElementById("statsRangeSelect"),
   statsRangeCaption: document.getElementById("statsRangeCaption"),
   unitSelect: document.getElementById("unitSelect"),
-  heroHeadline: document.getElementById("heroHeadline"),
-  heroSummary: document.getElementById("heroSummary"),
-  heroDataStrip: document.getElementById("heroDataStrip"),
-  activeVehicleName: document.getElementById("activeVehicleName"),
-  activeVehicleMeta: document.getElementById("activeVehicleMeta"),
   vehicleSelect: document.getElementById("vehicleSelect"),
   attentionList: document.getElementById("attentionList"),
   recentMaintenanceList: document.getElementById("recentMaintenanceList"),
   vehicleStatusCards: document.getElementById("vehicleStatusCards"),
-  serviceCenterShortcuts: document.getElementById("serviceCenterShortcuts"),
   vehiclesViewList: document.getElementById("vehiclesViewList"),
   maintenanceViewList: document.getElementById("maintenanceViewList"),
   maintenanceInsights: document.getElementById("maintenanceInsights"),
@@ -188,7 +150,6 @@ const els = {
   modalRoot: document.getElementById("modalRoot"),
   modalTitle: document.getElementById("modalTitle"),
   modalContent: document.getElementById("modalContent"),
-  modalModeLabel: document.getElementById("modalModeLabel"),
   exportDataButton: document.getElementById("exportDataButton"),
   importDataButton: document.getElementById("importDataButton"),
   importDataInput: document.getElementById("importDataInput"),
@@ -196,7 +157,11 @@ const els = {
 };
 
 function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    showToast("Couldn't save: this browser's storage is full. Export a backup.");
+  }
 }
 
 function enqueueSync(type, payload) {
@@ -229,6 +194,43 @@ function daysUntil(dateText) {
   return Math.ceil((new Date(dateText) - new Date(TODAY)) / oneDay);
 }
 
+// Average distance per day from the last ~180 days of odometer readings.
+// Null until there are readings at least two weeks apart.
+function averageDailyDistance(vehicleId) {
+  const since = addDays(TODAY, -180);
+  const readings = odometerTrail(vehicleId).filter((entry) => entry.date >= since && entry.date <= TODAY);
+  if (readings.length < 2) return null;
+  const first = readings[0];
+  const last = readings[readings.length - 1];
+  const days = daysUntil(last.date) - daysUntil(first.date);
+  const distance = last.odometer - first.odometer;
+  return days >= 14 && distance > 0 ? distance / days : null;
+}
+
+function odometerTrail(vehicleId) {
+  const own = (items, dateKey) => items
+    .filter((item) => item.vehicleId === vehicleId && item[dateKey] && num(item.odometer) > 0)
+    .map((item) => ({ date: item[dateKey], odometer: num(item.odometer) }));
+  return [
+    ...own(state.fuelLogs, "date"),
+    ...own(state.maintenanceRecords, "performedAt"),
+    ...own(state.expenses, "date"),
+    ...own(state.odometerReadings, "date")
+  ].sort((a, b) => (a.date === b.date ? a.odometer - b.odometer : a.date < b.date ? -1 : 1));
+}
+
+// When a mileage-based reminder will be reached at the current driving pace.
+function predictedDate(reminder) {
+  const vehicle = getVehicle(reminder.vehicleId);
+  if (!vehicle || !num(reminder.dueMileage)) return null;
+  const remaining = num(reminder.dueMileage) - num(vehicle.currentOdometer);
+  if (remaining <= 0) return null;
+  const perDay = averageDailyDistance(vehicle.id);
+  if (!perDay) return null;
+  const days = Math.round(remaining / perDay);
+  return days > 3650 ? null : addDays(TODAY, days);
+}
+
 function computeReminderStatus(reminder) {
   const vehicle = getVehicle(reminder.vehicleId);
   const untilDate = daysUntil(reminder.dueDate);
@@ -238,6 +240,8 @@ function computeReminderStatus(reminder) {
   if (snoozed) return "healthy";
   if ((untilDate !== null && untilDate < 0) || (mileageGap !== null && mileageGap < 0)) return "overdue";
   if ((untilDate !== null && untilDate <= Number(reminder.leadTime || 7)) || (mileageGap !== null && mileageGap <= 500)) return "due-soon";
+  const predicted = predictedDate(reminder);
+  if (predicted && daysUntil(predicted) <= Number(reminder.leadTime || 7)) return "due-soon";
   return "healthy";
 }
 
@@ -270,30 +274,45 @@ function num(value) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-// Sorted oldest-first, with distance and efficiency computed between
-// consecutive fill-ups (efficiency only when the tank was filled full
-// and no fill-up was missed in between).
+// Sorted oldest-first. Economy is measured full tank to full tank: fuel from
+// partial fills in between is added up, and a missed fill-up breaks the chain.
 function enrichedFuelLogs(vehicleId) {
   const logs = state.fuelLogs
     .filter((log) => log.vehicleId === vehicleId && num(log.odometer) > 0)
     .sort((a, b) => (a.date === b.date ? num(a.odometer) - num(b.odometer) : a.date < b.date ? -1 : 1));
 
   let previous = null;
+  let lastFullOdometer = null;
+  let quantitySinceFull = 0;
   return logs.map((log) => {
-    const distance = previous ? num(log.odometer) - num(previous.odometer) : 0;
-    const canComputeEff = previous && distance > 0 && !log.partial && !log.missedFillUp && num(log.quantity) > 0;
-    const efficiency = canComputeEff ? distance / num(log.quantity) : null;
+    const odometer = num(log.odometer);
+    const distance = previous ? odometer - num(previous.odometer) : 0;
+    let efficiency = null;
+    let effDistance = 0;
+    let effQuantity = 0;
+
+    if (log.missedFillUp || !num(log.quantity)) lastFullOdometer = null;
+    quantitySinceFull += num(log.quantity);
+    if (!log.partial) {
+      if (lastFullOdometer !== null && odometer > lastFullOdometer) {
+        effDistance = odometer - lastFullOdometer;
+        effQuantity = quantitySinceFull;
+        efficiency = effDistance / effQuantity;
+      }
+      lastFullOdometer = num(log.quantity) ? odometer : null;
+      quantitySinceFull = 0;
+    }
     previous = log;
-    return { ...log, distance, efficiency };
+    return { ...log, distance, efficiency, effDistance, effQuantity };
   });
 }
 
 function rangeStartDate(range) {
   const now = new Date(`${TODAY}T00:00:00`);
   if (range === "ytd") return `${now.getFullYear()}-01-01`;
-  if (range === "12m") { now.setFullYear(now.getFullYear() - 1); return now.toISOString().slice(0, 10); }
-  if (range === "90d") { now.setDate(now.getDate() - 90); return now.toISOString().slice(0, 10); }
-  if (range === "30d") { now.setDate(now.getDate() - 30); return now.toISOString().slice(0, 10); }
+  if (range === "12m") { now.setFullYear(now.getFullYear() - 1); return localDate(now); }
+  if (range === "90d") { now.setDate(now.getDate() - 90); return localDate(now); }
+  if (range === "30d") { now.setDate(now.getDate() - 30); return localDate(now); }
   return null;
 }
 
@@ -331,8 +350,8 @@ function computeStats(vehicleId, range) {
   const totalCost = fuelCost + serviceCost + otherCost;
 
   const effLogs = fuel.filter((log) => log.efficiency !== null);
-  const effDistance = effLogs.reduce((total, log) => total + log.distance, 0);
-  const effQty = effLogs.reduce((total, log) => total + num(log.quantity), 0);
+  const effDistance = effLogs.reduce((total, log) => total + log.effDistance, 0);
+  const effQty = effLogs.reduce((total, log) => total + log.effQuantity, 0);
   const gaps = fuel.map((log) => log.distance).filter((gap) => gap > 0);
 
   return {
@@ -380,8 +399,36 @@ function currency(value) {
   }).format(Number(value));
 }
 
-function emptyState(text) {
-  return `<div class="empty-state">${text}</div>`;
+function distanceText(value) {
+  return `${num(value).toLocaleString(undefined, { maximumFractionDigits: 1 })} ${state.user.unitDistance}`;
+}
+
+function icon(name) {
+  return `<span class="material-symbols-outlined" aria-hidden="true">${name}</span>`;
+}
+
+function vehicleName(vehicle) {
+  return vehicle.nickname || [vehicle.make, vehicle.model].filter(Boolean).join(" ") || "Vehicle";
+}
+
+function vehicleModel(vehicle) {
+  return [vehicle.year, vehicle.make, vehicle.model].filter(Boolean).join(" ");
+}
+
+const VEHICLE_ICONS = { Car: "directions_car", SUV: "directions_car", Van: "airport_shuttle", Motorcycle: "two_wheeler", "Three-wheeler": "electric_rickshaw", Truck: "local_shipping" };
+
+function vehicleIcon(vehicle) {
+  return icon(VEHICLE_ICONS[vehicle.vehicleType] || "directions_car");
+}
+
+function statusPill(status, labels = {}) {
+  const map = { overdue: ["status-overdue", "Overdue"], "due-soon": ["status-soon", "Due soon"], healthy: ["status-healthy", "On track"] };
+  const [className, label] = map[status] || map.healthy;
+  return `<span class="status-pill ${className}">${labels[status] || label}</span>`;
+}
+
+function emptyState(text, buttonLabel = "", modalId = "") {
+  return `<div class="empty-state"><p>${text}</p>${buttonLabel ? `<button class="ghost-button" type="button" data-open-modal="${modalId}">${buttonLabel}</button>` : ""}</div>`;
 }
 
 let toastTimer = null;
@@ -411,12 +458,12 @@ function showUndoToast(message) {
   hideToastAfter(6000);
 }
 
-function actionButtons(type, itemId, includeComplete = false) {
+function actionButtons(type, itemId, extra = "") {
   return `
     <div class="card-actions">
-      ${includeComplete ? `<button class="text-button" type="button" data-complete-reminder="${itemId}">Mark complete</button>` : ""}
-      <button class="text-button" type="button" data-edit-type="${type}" data-edit-id="${itemId}">Edit</button>
-      <button class="text-button danger-button" type="button" data-delete-type="${type}" data-delete-id="${itemId}">Delete</button>
+      ${extra}
+      <button class="text-button" type="button" data-edit-type="${type}" data-edit-id="${esc(itemId)}">Edit</button>
+      <button class="text-button danger-button" type="button" data-delete-type="${type}" data-delete-id="${esc(itemId)}">Delete</button>
     </div>
   `;
 }
@@ -435,7 +482,7 @@ function normalizeImportedState(candidate) {
   }
 
   return {
-    ...defaultState,
+    ...structuredClone(defaultState),
     ...candidate,
     user: { ...defaultState.user, ...(candidate.user || {}) },
     vehicles: Array.isArray(candidate.vehicles) ? candidate.vehicles : [],
@@ -444,6 +491,9 @@ function normalizeImportedState(candidate) {
     expenses: Array.isArray(candidate.expenses) ? candidate.expenses : [],
     reminders: Array.isArray(candidate.reminders) ? candidate.reminders : [],
     serviceCenters: Array.isArray(candidate.serviceCenters) ? candidate.serviceCenters : [],
+    trips: Array.isArray(candidate.trips) ? candidate.trips : [],
+    documents: Array.isArray(candidate.documents) ? candidate.documents : [],
+    odometerReadings: Array.isArray(candidate.odometerReadings) ? candidate.odometerReadings : [],
     syncQueue: Array.isArray(candidate.syncQueue) ? candidate.syncQueue : [],
     activeView: candidate.activeView || defaultState.activeView,
     activeVehicleId: candidate.activeVehicleId || (candidate.vehicles && candidate.vehicles[0] ? candidate.vehicles[0].id : null)
@@ -633,121 +683,75 @@ function renderSelectOptions(select, includeBlank = false) {
   const options = [];
   if (includeBlank) options.push(`<option value="">None</option>`);
   for (const vehicle of state.vehicles) {
-    options.push(`<option value="${esc(vehicle.id)}" ${vehicle.id === activeId ? "selected" : ""}>${esc(vehicle.nickname)} | ${esc(vehicle.year)} ${esc(vehicle.make)}</option>`);
+    options.push(`<option value="${esc(vehicle.id)}" ${vehicle.id === activeId ? "selected" : ""}>${esc(vehicleName(vehicle))}</option>`);
   }
   select.innerHTML = options.join("");
 }
 
 function renderVehicleSwitcher() {
   renderSelectOptions(els.vehicleSelect);
-  els.vehicleSelect.disabled = state.vehicles.length === 0;
-  const current = activeVehicle();
-  els.activeVehicleName.textContent = current ? `${current.nickname} | ${current.year} ${current.make} ${current.model}` : "No vehicle yet";
-  els.activeVehicleMeta.textContent = current
-    ? `${current.currentOdometer} ${state.user.unitDistance} on record, ${current.fuelType || "fuel type not set"}, ${current.plate || "no plate saved"}`
-    : "Add a vehicle to start tailored reminders and history.";
+  els.vehicleSelect.hidden = state.vehicles.length === 0;
+  els.vehicleSelect.disabled = state.vehicles.length < 2;
 }
 
 function renderDashboard() {
-  const attention = [...state.reminders]
-    .map((reminder) => ({ ...reminder, computedStatus: computeReminderStatus(reminder) }))
-    .filter((item) => item.computedStatus !== "healthy")
-    .sort((a, b) => {
-      const order = { overdue: 0, "due-soon": 1, healthy: 2 };
-      return order[a.computedStatus] - order[b.computedStatus];
-    });
+  const attention = attentionItems().filter((item) => item.status !== "healthy");
+  els.attentionList.innerHTML = attention.length
+    ? attention.slice(0, 5).map(attentionCard).join("") + (attention.length > 5 ? `<p class="hint">and ${attention.length - 5} more</p>` : "")
+    : emptyState(state.reminders.length ? "Nothing is due. You're all caught up." : "No reminders yet. Add one so nothing slips.", state.reminders.length ? "" : "Add reminder", "reminderModal");
 
-  els.attentionList.innerHTML = attention.length ? attention.map((item) => {
-    const vehicle = getVehicle(item.vehicleId);
+  const current = activeVehicle();
+  const recent = state.maintenanceRecords
+    .filter((record) => !current || record.vehicleId === current.id)
+    .sort((a, b) => new Date(b.performedAt) - new Date(a.performedAt))
+    .slice(0, 4);
+  els.recentMaintenanceList.innerHTML = recent.length ? recent.map((record) => `
+      <button class="list-row" type="button" data-edit-type="maintenance" data-edit-id="${esc(record.id)}">
+        <span><strong>${esc(record.serviceType)}</strong><small>${formatDate(record.performedAt)}${num(record.odometer) ? `, ${distanceText(record.odometer)}` : ""}</small></span>
+        <span class="amount">${currency(record.totalCost)}</span>
+      </button>`).join("") : emptyState("No services logged for this vehicle.", "Log service", "maintenanceModal");
+
+  document.getElementById("garageCard").hidden = state.vehicles.length < 2;
+  els.vehicleStatusCards.innerHTML = state.vehicles.map((vehicle) => {
+    const items = attentionItems(vehicle.id);
+    const status = items.some((item) => item.status === "overdue") ? "overdue" : items.some((item) => item.status === "due-soon") ? "due-soon" : "healthy";
     return `
-      <article class="list-card">
-        <div class="detail-row">
-          <strong>${esc(item.title)}</strong>
-          <span class="status-pill ${item.computedStatus === "overdue" ? "status-overdue" : "status-soon"}">${item.computedStatus === "overdue" ? "Overdue" : "Due soon"}</span>
-        </div>
-        <div class="meta-row">
-          <span>${vehicle ? esc(vehicle.nickname) : "Vehicle"}</span>
-          <span>${formatDate(item.dueDate) || "No date"}${item.dueMileage ? ` | ${esc(item.dueMileage)} ${state.user.unitDistance}` : ""}</span>
-        </div>
-      </article>`;
-  }).join("") : emptyState("No urgent reminders. You're in good shape.");
-
-  const recent = [...state.maintenanceRecords].sort((a, b) => new Date(b.performedAt) - new Date(a.performedAt)).slice(0, 4);
-  els.recentMaintenanceList.innerHTML = recent.length ? recent.map((record) => {
-    const center = getServiceCenter(record.serviceCenterId);
-    const vehicle = getVehicle(record.vehicleId);
-    return `
-      <article class="list-card">
-        <div class="detail-row">
-          <strong>${esc(record.serviceType)}</strong>
-          <span>${currency(record.totalCost)}</span>
-        </div>
-        <div class="meta-row">
-          <span>${vehicle ? esc(vehicle.nickname) : "Vehicle"}${record.odometer === "" || record.odometer === null ? "" : ` | ${esc(record.odometer)} ${state.user.unitDistance}`}</span>
-          <span>${formatDate(record.performedAt)}</span>
-        </div>
-        <div class="meta-row">
-          <span>${center ? esc(center.name) : "No service center"}</span>
-          <span>${record.nextDueDate ? `Next: ${formatDate(record.nextDueDate)}` : "No next date"}</span>
-        </div>
-      </article>`;
-  }).join("") : emptyState("Log your first service record to build maintenance history.");
-
-  els.vehicleStatusCards.innerHTML = state.vehicles.length ? state.vehicles.map((vehicle) => {
-    const summary = vehicleSummary(vehicle);
-    const overdue = summary.reminderCounts.overdue || 0;
-    const soon = summary.reminderCounts["due-soon"] || 0;
-    const statusClass = overdue ? "status-overdue" : soon ? "status-soon" : "status-healthy";
-    const statusLabel = overdue ? `${overdue} overdue` : soon ? `${soon} due soon` : "All clear";
-    return `
-      <article class="status-card">
-        <div class="detail-row">
-          <strong>${esc(vehicle.nickname)}</strong>
-          <span class="status-pill ${statusClass}">${statusLabel}</span>
-        </div>
-        <p>${esc(vehicle.year)} ${esc(vehicle.make)} ${esc(vehicle.model)}</p>
-        <div class="meta-row">
-          <span>${esc(vehicle.currentOdometer)} ${state.user.unitDistance}</span>
-          <span>${summary.latestRecord ? `Last: ${esc(summary.latestRecord.serviceType)}` : "No service yet"}</span>
-        </div>
-      </article>`;
-  }).join("") : emptyState("Add a vehicle to start tracking service, mileage, and reminders.");
-
-  els.serviceCenterShortcuts.innerHTML = state.serviceCenters.length ? state.serviceCenters.slice(0, 4).map((center) => `
-    <article class="list-card">
-      <strong>${esc(center.name)}</strong>
-      <div class="meta-row">
-        <span>${esc(center.phone) || "No phone saved"}</span>
-        <span>${esc(center.addressText) || "No address saved"}</span>
-      </div>
-    </article>
-  `).join("") : emptyState("Save a trusted shop for quicker logging later.");
+      <button class="list-row" type="button" data-activate-vehicle="${esc(vehicle.id)}" ${current && vehicle.id === current.id ? 'aria-current="true"' : ""}>
+        ${vehicleIcon(vehicle)}
+        <span><strong>${esc(vehicleName(vehicle))}</strong><small>${distanceText(vehicle.currentOdometer)}</small></span>
+        ${statusPill(status, { healthy: "All clear" })}
+      </button>`;
+  }).join("");
 }
 
 function renderVehicles() {
+  const current = activeVehicle();
   els.vehiclesViewList.innerHTML = state.vehicles.length ? state.vehicles.map((vehicle) => {
     const summary = vehicleSummary(vehicle);
+    const isActive = current && current.id === vehicle.id;
     return `
       <article class="status-card">
+        ${vehicle.photoId ? `<img class="card-photo" data-file-src="${esc(vehicle.photoId)}" alt="">` : ""}
         <div class="detail-row">
-          <strong>${esc(vehicle.nickname)}</strong>
-          <button class="text-button" type="button" data-activate-vehicle="${esc(vehicle.id)}">Set Active</button>
+          <strong>${esc(vehicleName(vehicle))}</strong>
+          ${isActive ? `<span class="status-pill status-healthy">Active</span>` : ""}
         </div>
-        <p>${esc(vehicle.year)} ${esc(vehicle.make)} ${esc(vehicle.model)}</p>
+        <p>${esc(vehicleModel(vehicle))}</p>
         <div class="meta-row">
           <span>${esc(vehicle.plate) || "No plate saved"}</span>
-          <span>${esc(vehicle.currentOdometer)} ${state.user.unitDistance}</span>
+          <span>${distanceText(vehicle.currentOdometer)}</span>
         </div>
         <div class="meta-row">
-          <span>${summary.latestRecord ? `Last service: ${formatDate(summary.latestRecord.performedAt)}` : "No maintenance logged"}</span>
-          <span>${vehicle.defaultServiceIntervals.mileage || "-"} ${state.user.unitDistance} interval</span>
+          <span>${summary.latestRecord ? `Last service ${formatDate(summary.latestRecord.performedAt)}` : "No service logged"}</span>
         </div>
-        ${actionButtons("vehicle", vehicle.id)}
+        ${actionButtons("vehicle", vehicle.id, isActive ? "" : `<button class="text-button" type="button" data-activate-vehicle="${esc(vehicle.id)}">Make active</button>`)}
       </article>`;
-  }).join("") : emptyState("Your garage is empty. Add the first vehicle and the app will tailor the dashboard around it.");
+  }).join("") : emptyState("Your garage is empty.", "Add vehicle", "vehicleModal");
 }
 
 let maintenanceFilter = "all";
+let maintenanceQuery = "";
+let fuelTab = "fuel";
 
 function sumCosts(records) {
   return records.reduce((total, record) => {
@@ -768,39 +772,43 @@ function renderMaintenanceInsights(records) {
     <div class="insight-card">
       <span>Total spent</span>
       <strong>${currency(sumCosts(records))}</strong>
-      <small>${records.length} records</small>
+      <small>${records.length} ${records.length === 1 ? "record" : "records"}</small>
     </div>
     <div class="insight-card">
       <span>Service</span>
       <strong>${currency(sumCosts(serviceRecords))}</strong>
-      <small>${serviceRecords.length} records</small>
+      <small>${serviceRecords.length} ${serviceRecords.length === 1 ? "record" : "records"}</small>
     </div>
     <div class="insight-card">
       <span>Repairs</span>
       <strong>${currency(sumCosts(repairRecords))}</strong>
-      <small>${repairRecords.length} records</small>
+      <small>${repairRecords.length} ${repairRecords.length === 1 ? "record" : "records"}</small>
     </div>
   `;
 }
 
+function receiptButton(item, label = "Receipt") {
+  return item.attachmentId ? `<button class="text-button" type="button" data-view-file="${esc(item.attachmentId)}">${label}</button>` : "";
+}
+
 function maintenanceCard(record) {
   const center = getServiceCenter(record.serviceCenterId);
+  const next = [record.nextDueDate && formatDate(record.nextDueDate), num(record.nextDueMileage) && distanceText(record.nextDueMileage)].filter(Boolean).join(" or ");
+  // Imported records reuse the start of the note as the title; don't say it twice.
+  const showNotes = record.notes && record.notes !== record.serviceType;
   return `
     <article class="list-card">
       <div class="detail-row">
-        <strong>${esc(record.serviceType)}${record.category ? ` <span class="status-pill ${record.category === "Repair" ? "status-soon" : "status-healthy"}">${esc(record.category)}</span>` : ""}</strong>
-        <span>${currency(record.totalCost)}</span>
+        <strong>${esc(record.serviceType)}</strong>
+        <span class="amount">${currency(record.totalCost)}</span>
       </div>
       <div class="meta-row">
-        <span>${formatDate(record.performedAt)}</span>
-        <span>${record.odometer === "" || record.odometer === null ? "-" : `${esc(record.odometer)} ${state.user.unitDistance}`}</span>
+        <span>${[formatDate(record.performedAt), num(record.odometer) ? distanceText(record.odometer) : "", center ? esc(center.name) : ""].filter(Boolean).join(", ")}</span>
+        ${record.category === "Repair" ? `<span class="status-pill status-soon">Repair</span>` : ""}
       </div>
-      <div class="meta-row">
-        <span>${center ? esc(center.name) : "No service center selected"}</span>
-        <span>${record.nextDueDate ? `Next: ${formatDate(record.nextDueDate)}` : "No next due date"}${record.nextDueMileage ? ` | ${esc(record.nextDueMileage)} ${state.user.unitDistance}` : ""}</span>
-      </div>
-      ${record.notes ? `<p>${esc(record.notes)}</p>` : ""}
-      ${actionButtons("maintenance", record.id)}
+      ${showNotes ? `<p>${esc(record.notes)}</p>` : ""}
+      ${next ? `<p class="hint">Next due ${next}</p>` : ""}
+      ${actionButtons("maintenance", record.id, receiptButton(record))}
     </article>`;
 }
 
@@ -829,14 +837,16 @@ function renderMaintenance() {
     `).join("");
   }
 
-  const filtered = maintenanceFilter === "all"
-    ? records
-    : records.filter((record) => record.category === maintenanceFilter);
+  const query = maintenanceQuery.trim().toLowerCase();
+  const filtered = records.filter((record) => (
+    (maintenanceFilter === "all" || record.category === maintenanceFilter)
+    && (!query || [record.serviceType, record.notes, getServiceCenter(record.serviceCenterId)?.name].join(" ").toLowerCase().includes(query))
+  ));
 
   if (!filtered.length) {
-    els.maintenanceViewList.innerHTML = emptyState(
-      records.length ? "No records match this filter." : "No maintenance records for this vehicle yet."
-    );
+    els.maintenanceViewList.innerHTML = records.length
+      ? emptyState("No records match.")
+      : emptyState("No services logged for this vehicle.", "Log service", "maintenanceModal");
     return;
   }
 
@@ -855,7 +865,7 @@ function renderMaintenance() {
     <div class="year-group">
       <div class="year-header">
         <h4>${esc(group.year)}</h4>
-        <span>${group.records.length} ${group.records.length === 1 ? "record" : "records"} | ${currency(sumCosts(group.records))}</span>
+        <span>${group.records.length} ${group.records.length === 1 ? "record" : "records"}, ${currency(sumCosts(group.records))}</span>
       </div>
       ${group.records.map(maintenanceCard).join("")}
     </div>
@@ -872,43 +882,50 @@ function renderReminders() {
       return order[a.computedStatus] - order[b.computedStatus];
     });
 
-  els.remindersViewList.innerHTML = reminders.length ? reminders.map((reminder) => `
+  els.remindersViewList.innerHTML = reminders.length ? reminders.map((reminder) => {
+    const progress = reminderProgress(reminder);
+    const repeats = reminder.recurring
+      ? [num(reminder.intervalDays) && `${num(reminder.intervalDays)} days`, num(reminder.intervalMileage) && distanceText(reminder.intervalMileage)].filter(Boolean).join(" or ")
+      : "";
+    return `
     <article class="list-card">
       <div class="detail-row">
         <strong>${esc(reminder.title)}</strong>
-        <span class="status-pill ${reminder.computedStatus === "overdue" ? "status-overdue" : reminder.computedStatus === "due-soon" ? "status-soon" : "status-healthy"}">
-          ${reminder.computedStatus === "due-soon" ? "Due soon" : reminder.computedStatus === "overdue" ? "Overdue" : "On track"}
-        </span>
+        ${statusPill(reminder.computedStatus)}
       </div>
+      <p>${dueText(reminder)}</p>
       <div class="meta-row">
-        <span>${esc(reminder.relatedServiceType) || "General"}</span>
-        <span>${formatDate(reminder.dueDate) || "No date"}${reminder.dueMileage ? ` | ${esc(reminder.dueMileage)} ${state.user.unitDistance}` : ""}</span>
+        <span>${[
+          reminder.dueDate && formatDate(reminder.dueDate),
+          num(reminder.dueMileage) && `at ${distanceText(reminder.dueMileage)}`,
+          repeats && `repeats every ${repeats}`,
+          reminder.snoozedUntil && reminder.snoozedUntil >= TODAY && `snoozed until ${formatDate(reminder.snoozedUntil)}`
+        ].filter(Boolean).join(", ")}</span>
       </div>
-      <div class="meta-row">
-        <span>Lead time: ${reminder.leadTime || 7} days${reminder.recurring ? ` | Repeats${num(reminder.intervalMileage) ? ` every ${reminder.intervalMileage} ${state.user.unitDistance}` : ""}${num(reminder.intervalDays) ? ` every ${reminder.intervalDays} days` : ""}` : ""}</span>
-        <span>${reminder.lastDoneDate ? `Last done: ${formatDate(reminder.lastDoneDate)}` : ""}</span>
-      </div>
-      ${(() => {
-        const progress = reminderProgress(reminder);
-        return progress === null ? "" : `<div class="progress-track"><div class="progress-fill ${progress >= 1 ? "progress-overdue" : progress >= 0.75 ? "progress-warn" : ""}" style="width:${Math.round(progress * 100)}%"></div></div>`;
-      })()}
-      ${actionButtons("reminder", reminder.id, true)}
-    </article>
-  `).join("") : emptyState("No reminders yet. Add one for dates, mileage, or both.");
+      ${progress === null ? "" : `<div class="progress-track"><div class="progress-fill ${reminder.computedStatus === "overdue" ? "progress-overdue" : reminder.computedStatus === "due-soon" ? "progress-warn" : ""}" style="width:${Math.round(progress * 100)}%"></div></div>`}
+      ${actionButtons("reminder", reminder.id, `
+        <button class="text-button" type="button" data-log-reminder="${esc(reminder.id)}">Log service</button>
+        <button class="text-button" type="button" data-complete-reminder="${esc(reminder.id)}">Mark done</button>
+        ${reminder.computedStatus === "healthy" ? "" : `<button class="text-button" type="button" data-snooze-reminder="${esc(reminder.id)}">Snooze a week</button>`}`)}
+    </article>`;
+  }).join("") : emptyState("No reminders for this vehicle.", "Add reminder", "reminderModal");
 }
 
 function renderServiceCenters() {
-  els.serviceCentersViewList.innerHTML = state.serviceCenters.length ? state.serviceCenters.map((center) => `
+  els.serviceCentersViewList.innerHTML = state.serviceCenters.length ? state.serviceCenters.map((center) => {
+    const dial = String(center.phone || "").replace(/[^\d+]/g, "");
+    return `
     <article class="list-card">
       <strong>${esc(center.name)}</strong>
       <div class="meta-row">
-        <span>${esc(center.phone) || "No phone saved"}</span>
-        <span>${esc(center.addressText) || "No address saved"}</span>
+        <span>${[esc(center.phone), esc(center.addressText)].filter(Boolean).join(", ") || "No contact details saved"}</span>
       </div>
       ${center.notes ? `<p>${esc(center.notes)}</p>` : ""}
-      ${actionButtons("serviceCenter", center.id)}
-    </article>
-  `).join("") : emptyState("Save service centers you trust so future records are faster to log.");
+      ${actionButtons("serviceCenter", center.id, `
+        ${dial ? `<a class="text-button" href="tel:${dial}">Call</a>` : ""}
+        ${center.addressText ? `<a class="text-button" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${center.name} ${center.addressText}`)}" target="_blank" rel="noopener">Directions</a>` : ""}`)}
+    </article>`;
+  }).join("") : emptyState("Save a shop you trust so it's quicker to log a service.", "Add center", "serviceCenterModal");
 }
 
 function renderFuel() {
@@ -920,8 +937,8 @@ function renderFuel() {
     const stats = current ? computeStats(current.id, "all") : null;
     els.fuelInsights.innerHTML = stats && stats.fillUps ? `
       <div class="insight-card">
-        <span>Avg efficiency</span>
-        <strong>${stats.avgEff ? stats.avgEff.toFixed(2) : "n/a"} ${state.user.unitDistance}/L</strong>
+        <span>Economy</span>
+        <strong>${stats.avgEff ? `${stats.avgEff.toFixed(1)} ${state.user.unitDistance}/L` : "-"}</strong>
         <small>${stats.fillUps} fill-ups</small>
       </div>
       <div class="insight-card">
@@ -932,29 +949,39 @@ function renderFuel() {
       <div class="insight-card">
         <span>Fuel spend</span>
         <strong>${currency(stats.fuelCost)}</strong>
-        <small>${stats.fuelQty.toFixed(1)} Ltr total</small>
+        <small>${stats.fuelQty.toFixed(1)} L total</small>
       </div>
     ` : "";
   }
 
+  const expenseCount = current ? state.expenses.filter((expense) => expense.vehicleId === current.id).length : 0;
+  document.getElementById("fuelTabs").innerHTML = [["fuel", "Fill-ups", logs.length], ["expenses", "Other expenses", expenseCount]].map(([key, label, count]) => `
+    <button class="chip ${fuelTab === key ? "active" : ""}" type="button" aria-pressed="${fuelTab === key}" data-fuel-tab="${key}">${label} <span class="chip-count">${count}</span></button>`).join("");
+  els.fuelViewList.hidden = fuelTab !== "fuel";
+  els.expensesViewList.hidden = fuelTab !== "expenses";
+  els.fuelInsights.hidden = fuelTab !== "fuel";
+  const addButton = document.getElementById("fuelAddButton");
+  addButton.textContent = fuelTab === "fuel" ? "Add fill-up" : "Add expense";
+  addButton.dataset.openModal = fuelTab === "fuel" ? "fuelModal" : "expenseModal";
+
   els.fuelViewList.innerHTML = logs.length ? logs.map((log) => `
     <article class="list-card">
       <div class="detail-row">
-        <strong>${num(log.quantity).toFixed(2)} Ltr${log.partial ? ` <span class="status-pill status-soon">Partial</span>` : ""}</strong>
+        <strong>${num(log.quantity).toFixed(2)} L${log.partial ? ` <span class="status-pill status-soon">Partial</span>` : ""}</strong>
         <span>${currency(log.totalCost)}</span>
       </div>
       <div class="meta-row">
-        <span>${formatDate(log.date)} | ${esc(log.odometer)} ${state.user.unitDistance}</span>
-        <span>${log.efficiency !== null ? `${log.efficiency.toFixed(2)} ${state.user.unitDistance}/L` : log.distance > 0 ? `+${log.distance} ${state.user.unitDistance}` : ""}</span>
+        <span>${formatDate(log.date)}, ${distanceText(log.odometer)}</span>
+        <span>${log.efficiency !== null ? `${log.efficiency.toFixed(2)} ${state.user.unitDistance}/L` : log.distance > 0 ? `+${distanceText(log.distance)}` : ""}</span>
       </div>
       <div class="meta-row">
-        <span>${esc(log.station) || "No station saved"}</span>
-        <span>${num(log.quantity) ? `${currency(num(log.totalCost) / num(log.quantity))}/Ltr` : ""}</span>
+        <span>${esc(log.station)}</span>
+        <span>${num(log.quantity) ? `${currency(num(log.totalCost) / num(log.quantity))}/L` : ""}</span>
       </div>
       ${log.notes ? `<p>${esc(log.notes)}</p>` : ""}
       ${actionButtons("fuel", log.id)}
     </article>
-  `).join("") : emptyState("No fill-ups yet. Log one to start tracking efficiency and fuel costs.");
+  `).join("") : emptyState("No fill-ups yet. Two full tanks are enough to see your fuel economy.", "Add fill-up", "fuelModal");
 
   if (els.expensesViewList) {
     const expenses = state.expenses
@@ -967,13 +994,13 @@ function renderFuel() {
           <span>${currency(expense.totalCost)}</span>
         </div>
         <div class="meta-row">
-          <span>${formatDate(expense.date)}${expense.odometer ? ` | ${esc(expense.odometer)} ${state.user.unitDistance}` : ""}</span>
+          <span>${formatDate(expense.date)}${num(expense.odometer) ? `, ${distanceText(expense.odometer)}` : ""}</span>
           <span>${esc(expense.vendor) || ""}</span>
         </div>
         ${expense.notes ? `<p>${esc(expense.notes)}</p>` : ""}
-        ${actionButtons("expense", expense.id)}
+        ${actionButtons("expense", expense.id, receiptButton(expense))}
       </article>
-    `).join("") : emptyState("No expenses yet. Track tyres, insurance, tax, tolls, parking, and fines here.");
+    `).join("") : emptyState("Track tyres, insurance, tax, tolls, parking and fines here.", "Add expense", "expenseModal");
   }
 }
 
@@ -988,122 +1015,63 @@ function renderStats() {
 
   if (!current) {
     els.statsRangeCaption.textContent = "";
-    els.statsContent.innerHTML = emptyState("Add a vehicle to see statistics.");
+    document.getElementById("statsCharts").innerHTML = "";
+    els.statsContent.innerHTML = emptyState("Add a vehicle to see statistics.", "Add vehicle", "vehicleModal");
     return;
   }
 
   const stats = computeStats(current.id, state.statsRange || "all");
   els.statsRangeCaption.textContent = stats.firstDate
-    ? `${current.nickname} | ${formatDate(stats.firstDate)} - ${formatDate(stats.lastDate)}`
-    : `${current.nickname} | no records in this period`;
+    ? `${vehicleName(current)}, ${formatDate(stats.firstDate)} to ${formatDate(stats.lastDate)}`
+    : `${vehicleName(current)}, no records in this period`;
+  renderCharts(current, state.statsRange || "all", stats);
 
   const unit = state.user.unitDistance;
+  // Per-distance costs are small, so keep decimals even for LKR.
+  const perUnit = (value) => new Intl.NumberFormat(undefined, { style: "currency", currency: state.user.currency || "LKR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(num(value));
   const fixed = (value, digits = 2) => Number(value || 0).toFixed(digits);
   els.statsContent.innerHTML = `
     <article class="surface section-card stats-group">
-      <h3>Total Stats</h3>
-      ${statRow("Distance", `${stats.distance} ${unit}`)}
+      <h3>Totals</h3>
+      ${statRow("Distance", distanceText(stats.distance))}
       ${statRow("Fill-ups", stats.fillUps)}
-      ${statRow("Fuel Qty", `${fixed(stats.fuelQty, 3)} Ltr`)}
-      ${statRow("Fuel Cost", currency(stats.fuelCost))}
+      ${statRow("Fuel", `${fixed(stats.fuelQty, 1)} L`)}
+      ${statRow("Fuel cost", currency(stats.fuelCost))}
       ${statRow("Services", stats.services)}
-      ${statRow("Service Cost", currency(stats.serviceCost))}
-      ${statRow("Other Expenses", currency(stats.otherCost))}
-      ${statRow("Total Cost", currency(stats.totalCost))}
-      ${statRow(`Total Cost/${unit}`, currency(stats.costPerKm))}
+      ${statRow("Service cost", currency(stats.serviceCost))}
+      ${statRow("Other expenses", currency(stats.otherCost))}
+      ${statRow("Total cost", currency(stats.totalCost))}
+      ${statRow(`Cost per ${unit}`, perUnit(stats.costPerKm))}
     </article>
     <article class="surface section-card stats-group">
-      <h3>Average Fuel Stats</h3>
-      ${statRow("Avg Fuel Eff", `${fixed(stats.avgEff)} ${unit}/L`)}
-      ${statRow("Dist Btwn Fill-Ups", `${fixed(stats.avgGap, 0)} ${unit}`)}
-      ${statRow("Qty Per Fill-Up", `${fixed(stats.qtyPerFillUp, 3)} Ltr`)}
-      ${statRow("Cost Per Fill-Up", currency(stats.costPerFillUp))}
-      ${statRow("Avg Price/Ltr", currency(stats.avgPricePerUnit))}
-      ${statRow("Fill-Ups per Mth", fixed(stats.fillUpsPerMonth, 1))}
-      ${statRow(`Fuel Cost/${unit}`, currency(stats.fuelCostPerKm))}
-      ${statRow("Fuel Cost/Day", currency(stats.fuelCostPerDay))}
-      ${statRow("Fuel Cost/Mth", currency(stats.fuelCostPerMonth))}
+      <h3>Fuel</h3>
+      ${statRow("Average economy", `${fixed(stats.avgEff)} ${unit}/L`)}
+      ${statRow("Distance between fill-ups", distanceText(Math.round(stats.avgGap)))}
+      ${statRow("Litres per fill-up", `${fixed(stats.qtyPerFillUp, 1)} L`)}
+      ${statRow("Cost per fill-up", currency(stats.costPerFillUp))}
+      ${statRow("Average price per litre", currency(stats.avgPricePerUnit))}
+      ${statRow("Fill-ups per month", fixed(stats.fillUpsPerMonth, 1))}
+      ${statRow(`Fuel cost per ${unit}`, perUnit(stats.fuelCostPerKm))}
+      ${statRow("Fuel cost per day", currency(stats.fuelCostPerDay))}
+      ${statRow("Fuel cost per month", currency(stats.fuelCostPerMonth))}
     </article>
     <article class="surface section-card stats-group">
-      <h3>Average Service Stats</h3>
-      ${statRow(`Service Cost/${unit}`, currency(stats.serviceCostPerKm))}
-      ${statRow("Service Cost/Day", currency(stats.serviceCostPerDay))}
+      <h3>Service</h3>
+      ${statRow(`Service cost per ${unit}`, perUnit(stats.serviceCostPerKm))}
+      ${statRow("Service cost per day", currency(stats.serviceCostPerDay))}
     </article>
     <article class="surface section-card stats-group">
-      <h3>Average Other Expense Stats</h3>
-      ${statRow(`Other Expenses/${unit}`, currency(stats.otherCostPerKm))}
-      ${statRow("Other Expenses/Day", currency(stats.otherCostPerDay))}
+      <h3>Other expenses</h3>
+      ${statRow(`Other cost per ${unit}`, perUnit(stats.otherCostPerKm))}
+      ${statRow("Other cost per day", currency(stats.otherCostPerDay))}
     </article>
-  `;
-}
-
-function renderHero() {
-  const ranked = state.reminders
-    .map((reminder) => ({ ...reminder, computedStatus: computeReminderStatus(reminder) }))
-    .filter((reminder) => reminder.computedStatus !== "healthy" || reminder.dueDate || reminder.dueMileage)
-    .sort((a, b) => {
-      const order = { overdue: 0, "due-soon": 1, healthy: 2 };
-      if (order[a.computedStatus] !== order[b.computedStatus]) return order[a.computedStatus] - order[b.computedStatus];
-      return (a.dueDate || "9999") < (b.dueDate || "9999") ? -1 : 1;
-    });
-
-  const next = ranked[0];
-  if (!state.vehicles.length) {
-    els.heroHeadline.textContent = "Add your first vehicle to get started.";
-  } else if (!next) {
-    els.heroHeadline.textContent = "You're all caught up. Nothing is due.";
-  } else {
-    const vehicle = getVehicle(next.vehicleId);
-    const when = next.computedStatus === "overdue"
-      ? `overdue since ${formatDate(next.dueDate) || "a while"}`
-      : next.dueDate
-        ? `due ${formatDate(next.dueDate)}`
-        : `due at ${next.dueMileage} ${state.user.unitDistance}`;
-    els.heroHeadline.textContent = `Next up: ${next.title}${vehicle ? ` (${vehicle.nickname})` : ""}, ${when}.`;
-  }
-
-  const thisYear = String(new Date().getFullYear());
-  const yearRecords = state.maintenanceRecords.filter((record) => (record.performedAt || "").startsWith(thisYear));
-  const yearSpend = yearRecords.reduce((total, record) => {
-    const cost = Number(record.totalCost);
-    return Number.isFinite(cost) ? total + cost : total;
-  }, 0);
-  const current = activeVehicle();
-  const heroStats = current ? computeStats(current.id, "all") : null;
-  const heroEff = heroStats ? heroStats.avgEff : 0;
-  const overdueCount = state.reminders.filter((reminder) => computeReminderStatus(reminder) === "overdue").length;
-
-  els.heroSummary.textContent = yearRecords.length
-    ? `Spent ${currency(yearSpend)} on ${yearRecords.length} services so far in ${thisYear}. All data stays on this device.`
-    : `No services logged yet in ${thisYear}. All data stays on this device.`;
-  els.heroDataStrip.innerHTML = `
-    <div class="mini-stat">
-      <strong>${state.vehicles.length}</strong>
-      <span>Vehicles</span>
-    </div>
-    <div class="mini-stat">
-      <strong>${state.maintenanceRecords.length}</strong>
-      <span>Records</span>
-    </div>
-    <div class="mini-stat">
-      <strong>${state.reminders.length}</strong>
-      <span>Reminders</span>
-    </div>
-    <div class="mini-stat">
-      <strong>${heroEff ? heroEff.toFixed(1) : "n/a"}</strong>
-      <span>${state.user.unitDistance}/L</span>
-    </div>
-    <div class="mini-stat">
-      <strong>${overdueCount}</strong>
-      <span>Overdue</span>
-    </div>
   `;
 }
 
 function render() {
   if (els.currencySelect) els.currencySelect.value = state.user.currency || "LKR";
   if (els.unitSelect) els.unitSelect.value = state.user.unitDistance || "km";
-  renderHero();
+  renderVehicleHero();
   renderVehicleSwitcher();
   renderDashboard();
   renderVehicles();
@@ -1112,36 +1080,71 @@ function render() {
   renderStats();
   renderReminders();
   renderServiceCenters();
+  renderTrips();
+  renderDocuments();
+  renderResale();
+  applyAppearance();
+  document.getElementById("demoBanner").hidden = !state.isDemo;
+  hydrateFiles(document);
+  updateAppBadge();
 
   document.querySelectorAll(".view").forEach((view) => {
     view.classList.toggle("active", view.dataset.view === state.activeView);
   });
-  document.querySelectorAll(".nav-item").forEach((item) => {
-    item.classList.toggle("active", item.dataset.nav === state.activeView);
-  });
-  document.querySelectorAll(".tab-item").forEach((item) => {
-    item.classList.toggle("active", item.dataset.nav === state.activeView);
-  });
+  for (const selector of [".nav-item", ".tab-item"]) {
+    const items = [...document.querySelectorAll(selector)];
+    // Views reached through the More menu light up "More".
+    const target = items.some((item) => item.dataset.nav === state.activeView) ? state.activeView : "more";
+    items.forEach((item) => {
+      const active = item.dataset.nav === target;
+      item.classList.toggle("active", active);
+      if (active) item.setAttribute("aria-current", "page");
+      else item.removeAttribute("aria-current");
+    });
+  }
 }
 
-function navigate(view) {
-  state.activeView = view;
+function showView(view) {
+  const exists = document.querySelector(`.view[data-view="${CSS.escape(view)}"]`);
+  state.activeView = exists ? view : "dashboard";
   saveState();
   render();
+  window.scrollTo(0, 0);
 }
+
+function modalIsOpen() {
+  return !els.modalRoot.classList.contains("hidden");
+}
+
+// Views and modals get history entries so the phone's back button works.
+function navigate(view) {
+  if (modalIsOpen()) {
+    hideModal();
+    history.replaceState({ view }, "");
+  } else if (view !== state.activeView) {
+    history.pushState({ view }, "");
+  }
+  showView(view);
+}
+
+let modalReturnFocus = null;
 
 function openModal(templateId, title, context = null) {
   const template = document.getElementById(templateId);
   if (!template) return;
+  if (!modalIsOpen()) {
+    modalReturnFocus = document.activeElement;
+    history.pushState({ view: state.activeView, modal: true }, "");
+  }
   modalContext = context;
+  hideToastAfter(0);
   els.modalTitle.textContent = title;
-  els.modalModeLabel.textContent = context?.mode === "edit" ? "Editing existing" : "Create new";
   els.modalContent.innerHTML = "";
   els.modalContent.appendChild(template.content.cloneNode(true));
   els.modalRoot.classList.remove("hidden");
+  document.body.classList.add("modal-open");
 
-  const vehicleSelects = els.modalContent.querySelectorAll('select[name="vehicleId"]');
-  vehicleSelects.forEach((select) => renderSelectOptions(select));
+  els.modalContent.querySelectorAll('select[name="vehicleId"]').forEach((select) => renderSelectOptions(select));
 
   const centerSelect = els.modalContent.querySelector('select[name="serviceCenterId"]');
   if (centerSelect) {
@@ -1152,14 +1155,30 @@ function openModal(templateId, title, context = null) {
   if (dateInput) dateInput.value = TODAY;
 
   populateModalForm(context);
+  if (context?.mode === "edit") {
+    els.modalContent.querySelectorAll("[data-create-only]").forEach((element) => element.remove());
+    els.modalContent.querySelectorAll("details").forEach((element) => { element.open = true; });
+  }
 
   bindModalForms();
+  enhanceModal();
+  const panel = els.modalRoot.querySelector(".modal-panel");
+  panel.scrollTop = 0;
+  panel.focus({ preventScroll: true });
+}
+
+function hideModal() {
+  els.modalRoot.classList.add("hidden");
+  els.modalContent.innerHTML = "";
+  document.body.classList.remove("modal-open");
+  modalContext = null;
+  if (modalReturnFocus?.isConnected) modalReturnFocus.focus({ preventScroll: true });
 }
 
 function closeModal() {
-  els.modalRoot.classList.add("hidden");
-  els.modalContent.innerHTML = "";
-  modalContext = null;
+  if (!modalIsOpen()) return;
+  hideModal();
+  if (history.state?.modal) history.back();
 }
 
 function populateModalForm(context) {
@@ -1178,10 +1197,10 @@ function populateModalForm(context) {
   if (submitButton && context.submitLabel) submitButton.textContent = context.submitLabel;
 }
 
-function requireVehicles(actionLabel) {
+function requireVehicles() {
   if (state.vehicles.length) return true;
-  showToast(`Add a vehicle before you ${actionLabel}.`);
   openModal("vehicleModal", "Add vehicle");
+  showToast("Add a vehicle first.");
   return false;
 }
 
@@ -1272,8 +1291,10 @@ function editItem(type, itemId) {
       templateId: "vehicleModal",
       title: "Edit vehicle",
       item: getVehicle(itemId),
-      submitLabel: "Save Changes",
+      submitLabel: "Save changes",
       values: (vehicle) => ({
+        vehicleType: vehicle.vehicleType || "Car",
+        photoId: vehicle.photoId,
         nickname: vehicle.nickname,
         make: vehicle.make,
         model: vehicle.model,
@@ -1290,35 +1311,49 @@ function editItem(type, itemId) {
       templateId: "maintenanceModal",
       title: "Edit maintenance",
       item: getMaintenanceRecord(itemId),
-      submitLabel: "Save Changes",
+      submitLabel: "Save changes",
       values: (record) => ({ ...record })
     },
     fuel: {
       templateId: "fuelModal",
       title: "Edit fill-up",
       item: getFuelLog(itemId),
-      submitLabel: "Save Changes",
+      submitLabel: "Save changes",
       values: (log) => ({ ...log })
     },
     expense: {
       templateId: "expenseModal",
       title: "Edit expense",
       item: getExpense(itemId),
-      submitLabel: "Save Changes",
+      submitLabel: "Save changes",
       values: (expense) => ({ ...expense })
+    },
+    trip: {
+      templateId: "tripModal",
+      title: "Edit trip",
+      item: state.trips.find((trip) => trip.id === itemId),
+      submitLabel: "Save changes",
+      values: (trip) => ({ ...trip })
+    },
+    document: {
+      templateId: "documentModal",
+      title: "Edit document",
+      item: state.documents.find((entry) => entry.id === itemId),
+      submitLabel: "Save changes",
+      values: (entry) => ({ ...entry })
     },
     reminder: {
       templateId: "reminderModal",
       title: "Edit reminder",
       item: getReminder(itemId),
-      submitLabel: "Save Changes",
+      submitLabel: "Save changes",
       values: (reminder) => ({ ...reminder })
     },
     serviceCenter: {
       templateId: "serviceCenterModal",
       title: "Edit service center",
       item: getServiceCenter(itemId),
-      submitLabel: "Save Changes",
+      submitLabel: "Save changes",
       values: (center) => ({ ...center })
     }
   }[type];
@@ -1342,6 +1377,8 @@ function deleteItem(type, itemId) {
     fuel: "fill-up",
     expense: "expense",
     reminder: "reminder",
+    trip: "trip",
+    document: "document",
     serviceCenter: "service center"
   };
 
@@ -1352,6 +1389,9 @@ function deleteItem(type, itemId) {
     expenses: state.expenses,
     reminders: state.reminders,
     serviceCenters: state.serviceCenters,
+    trips: state.trips,
+    documents: state.documents,
+    odometerReadings: state.odometerReadings,
     activeVehicleId: state.activeVehicleId
   };
 
@@ -1362,6 +1402,9 @@ function deleteItem(type, itemId) {
     state.reminders = state.reminders.filter((reminder) => reminder.vehicleId !== itemId);
     state.fuelLogs = state.fuelLogs.filter((log) => log.vehicleId !== itemId);
     state.expenses = state.expenses.filter((expense) => expense.vehicleId !== itemId);
+    state.trips = state.trips.filter((trip) => trip.vehicleId !== itemId);
+    state.documents = state.documents.filter((entry) => entry.vehicleId !== itemId);
+    state.odometerReadings = state.odometerReadings.filter((entry) => entry.vehicleId !== itemId);
     if (state.activeVehicleId === itemId) {
       state.activeVehicleId = state.vehicles[0]?.id || null;
     }
@@ -1369,6 +1412,14 @@ function deleteItem(type, itemId) {
 
   if (type === "maintenance") {
     state.maintenanceRecords = state.maintenanceRecords.filter((record) => record.id !== itemId);
+  }
+
+  if (type === "trip") {
+    state.trips = state.trips.filter((trip) => trip.id !== itemId);
+  }
+
+  if (type === "document") {
+    state.documents = state.documents.filter((entry) => entry.id !== itemId);
   }
 
   if (type === "fuel") {
@@ -1403,15 +1454,16 @@ function undoDelete() {
   pendingUndo = null;
   saveState();
   render();
-  showToast("Restored.");
+  showToast("Undone.");
 }
 
-function exportData() {
+async function exportData() {
   const payload = {
     exportedAt: new Date().toISOString(),
     app: "Wahane",
-    version: 1,
-    data: state
+    version: 2,
+    data: state,
+    files: await exportFiles()
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -1426,7 +1478,7 @@ function exportData() {
 function importData(file) {
   if (!file) return;
   const reader = new FileReader();
-  reader.addEventListener("load", () => {
+  reader.addEventListener("load", async () => {
     try {
       let parsed = null;
       try {
@@ -1441,7 +1493,7 @@ function importData(file) {
           showToast("Add a vehicle first, then import its records.");
           return;
         }
-        if (!window.confirm(`Import ${parsed.length} Simply Auto records into "${vehicle.nickname}"? Existing data is kept.`)) return;
+        if (!window.confirm(`Import ${parsed.length} Simply Auto records into "${vehicleName(vehicle)}"? Existing data is kept.`)) return;
         const { added, skipped } = mergeSimplyAutoRows(parsed, vehicle.id);
         saveState();
         render();
@@ -1455,7 +1507,7 @@ function importData(file) {
           showToast("Add a vehicle first, then import its records.");
           return;
         }
-        if (!window.confirm(`Add ${parsed.length} maintenance records to "${vehicle.nickname}"? Existing data is kept.`)) return;
+        if (!window.confirm(`Add ${parsed.length} maintenance records to "${vehicleName(vehicle)}"? Existing data is kept.`)) return;
         const { added, skipped } = mergeSimpleRecords(parsed, vehicle.id);
         saveState();
         render();
@@ -1464,10 +1516,12 @@ function importData(file) {
       }
 
       if (!window.confirm("This looks like a full backup. Importing will replace the current local data on this device. Continue?")) return;
-      state = normalizeImportedState(parsed.data || parsed);
+      const nextState = normalizeImportedState(parsed.data || parsed);
+      await importFiles(parsed.files);
+      state = { ...nextState, activeView: state.activeView };
       saveState();
       render();
-      showToast("Data imported successfully.");
+      showToast("Backup restored.");
     } catch (error) {
       showToast(error.message || "Could not import that file.");
     } finally {
@@ -1483,13 +1537,18 @@ function bindModalForms() {
     vehicleForm.addEventListener("submit", (event) => {
       event.preventDefault();
       const data = new FormData(vehicleForm);
+      const isEdit = modalContext?.mode === "edit";
+      const previous = getVehicle(modalContext?.itemId);
       const vehicle = {
+        ...previous,
         id: modalContext?.itemId || id("vehicle"),
         ownerId: state.user.id,
-        nickname: data.get("nickname"),
-        make: data.get("make"),
-        model: data.get("model"),
-        year: Number(data.get("year")),
+        vehicleType: data.get("vehicleType"),
+        photoId: data.get("photoId"),
+        nickname: data.get("nickname").trim(),
+        make: data.get("make").trim(),
+        model: data.get("model").trim(),
+        year: Number(data.get("year")) || "",
         plate: data.get("plate"),
         fuelType: data.get("fuelType"),
         purchaseDate: data.get("purchaseDate"),
@@ -1500,11 +1559,13 @@ function bindModalForms() {
         },
         status: "healthy"
       };
+      if (!isEdit || num(previous?.currentOdometer) !== vehicle.currentOdometer) recordOdometer(vehicle.id, vehicle.currentOdometer);
       upsertVehicle(vehicle);
+      if (!isEdit) addFirstOilChange(vehicle, data.get("lastServiceDate"), data.get("lastServiceOdometer"));
       saveState();
       render();
       closeModal();
-      showToast(modalContext ? "Vehicle updated." : "Vehicle added.");
+      showToast(isEdit ? "Vehicle updated." : "Vehicle added.");
     });
   }
 
@@ -1513,7 +1574,9 @@ function bindModalForms() {
     maintenanceForm.addEventListener("submit", (event) => {
       event.preventDefault();
       const data = new FormData(maintenanceForm);
+      const isEdit = modalContext?.mode === "edit";
       const record = {
+        ...getMaintenanceRecord(modalContext?.itemId),
         id: modalContext?.itemId || id("maint"),
         vehicleId: data.get("vehicleId"),
         serviceType: data.get("serviceType"),
@@ -1524,26 +1587,15 @@ function bindModalForms() {
         notes: data.get("notes"),
         serviceCenterId: data.get("serviceCenterId"),
         nextDueDate: data.get("nextDueDate"),
-        nextDueMileage: data.get("nextDueMileage")
+        nextDueMileage: data.get("nextDueMileage"),
+        attachmentId: data.get("attachmentId")
       };
       upsertMaintenanceRecord(record);
-      if (!modalContext && (record.nextDueDate || record.nextDueMileage)) {
-        state.reminders.unshift({
-          id: id("rem"),
-          vehicleId: record.vehicleId,
-          title: `${record.serviceType} follow-up`,
-          relatedServiceType: record.serviceType,
-          dueDate: record.nextDueDate,
-          dueMileage: record.nextDueMileage,
-          status: "healthy",
-          leadTime: 14,
-          snoozedUntil: ""
-        });
-      }
+      if (!isEdit) updateRemindersFromService(record, modalContext?.reminderId);
       saveState();
       render();
       closeModal();
-      showToast(modalContext ? "Maintenance record updated." : "Maintenance record added.");
+      showToast(isEdit ? "Service updated." : "Service saved.");
     });
   }
 
@@ -1552,7 +1604,9 @@ function bindModalForms() {
     fuelForm.addEventListener("submit", (event) => {
       event.preventDefault();
       const data = new FormData(fuelForm);
+      const isEdit = modalContext?.mode === "edit";
       const log = {
+        ...getFuelLog(modalContext?.itemId),
         id: modalContext?.itemId || id("fuel"),
         vehicleId: data.get("vehicleId"),
         date: data.get("date"),
@@ -1568,7 +1622,7 @@ function bindModalForms() {
       saveState();
       render();
       closeModal();
-      showToast(modalContext ? "Fill-up updated." : "Fill-up added.");
+      showToast(isEdit ? "Fill-up updated." : "Fill-up added.");
     });
   }
 
@@ -1577,7 +1631,9 @@ function bindModalForms() {
     expenseForm.addEventListener("submit", (event) => {
       event.preventDefault();
       const data = new FormData(expenseForm);
+      const isEdit = modalContext?.mode === "edit";
       const expense = {
+        ...getExpense(modalContext?.itemId),
         id: modalContext?.itemId || id("exp"),
         vehicleId: data.get("vehicleId"),
         expenseType: data.get("expenseType"),
@@ -1585,13 +1641,14 @@ function bindModalForms() {
         odometer: data.get("odometer") === "" ? "" : Number(data.get("odometer")),
         totalCost: Number(data.get("totalCost")),
         vendor: data.get("vendor"),
+        attachmentId: data.get("attachmentId"),
         notes: data.get("notes")
       };
       upsertExpense(expense);
       saveState();
       render();
       closeModal();
-      showToast(modalContext ? "Expense updated." : "Expense added.");
+      showToast(isEdit ? "Expense updated." : "Expense added.");
     });
   }
 
@@ -1600,7 +1657,9 @@ function bindModalForms() {
     reminderForm.addEventListener("submit", (event) => {
       event.preventDefault();
       const data = new FormData(reminderForm);
+      const isEdit = modalContext?.mode === "edit";
       const reminder = {
+        ...getReminder(modalContext?.itemId),
         id: modalContext?.itemId || id("rem"),
         vehicleId: data.get("vehicleId"),
         title: data.get("title"),
@@ -1608,7 +1667,7 @@ function bindModalForms() {
         dueDate: data.get("dueDate"),
         dueMileage: data.get("dueMileage"),
         status: "healthy",
-        leadTime: Number(data.get("leadTime") || 7),
+        leadTime: data.get("leadTime") === "" ? 7 : Number(data.get("leadTime")),
         snoozedUntil: data.get("snoozedUntil"),
         recurring: data.get("recurring") === "on",
         intervalDays: Number(data.get("intervalDays") || 0),
@@ -1620,7 +1679,7 @@ function bindModalForms() {
       saveState();
       render();
       closeModal();
-      showToast(modalContext ? "Reminder updated." : "Reminder added.");
+      showToast(isEdit ? "Reminder updated." : "Reminder added.");
     });
   }
 
@@ -1629,7 +1688,9 @@ function bindModalForms() {
     serviceCenterForm.addEventListener("submit", (event) => {
       event.preventDefault();
       const data = new FormData(serviceCenterForm);
+      const isEdit = modalContext?.mode === "edit";
       const center = {
+        ...getServiceCenter(modalContext?.itemId),
         id: modalContext?.itemId || id("center"),
         ownerId: state.user.id,
         name: data.get("name"),
@@ -1641,37 +1702,82 @@ function bindModalForms() {
       saveState();
       render();
       closeModal();
-      showToast(modalContext ? "Service center updated." : "Service center added.");
+      showToast(isEdit ? "Service center updated." : "Service center added.");
     });
+  }
+}
+
+// Moves a repeating reminder on to its next cycle, counted from when the work
+// was actually done.
+function rollReminder(reminder, doneDate, doneOdometer) {
+  reminder.lastDoneDate = doneDate;
+  reminder.lastDoneMileage = num(doneOdometer) || "";
+  reminder.dueDate = num(reminder.intervalDays) ? addDays(doneDate, num(reminder.intervalDays)) : "";
+  reminder.dueMileage = num(reminder.intervalMileage) && num(doneOdometer) ? num(doneOdometer) + num(reminder.intervalMileage) : "";
+  reminder.snoozedUntil = "";
+}
+
+function isRepeating(reminder) {
+  return Boolean(reminder.recurring && (num(reminder.intervalDays) || num(reminder.intervalMileage)));
+}
+
+// Keeps reminders in step with logged work: one reminder per kind of service,
+// instead of a new follow-up each time.
+function updateRemindersFromService(record, reminderId = "") {
+  const type = record.serviceType.trim().toLowerCase();
+  const reminder = getReminder(reminderId) || state.reminders.find((item) => (
+    item.vehicleId === record.vehicleId
+    && [item.relatedServiceType, item.title].some((name) => String(name || "").trim().toLowerCase() === type)
+  ));
+  const hasNext = record.nextDueDate || record.nextDueMileage;
+
+  if (!reminder) {
+    if (!hasNext) return;
+    state.reminders.unshift({
+      id: id("rem"),
+      vehicleId: record.vehicleId,
+      title: record.serviceType,
+      relatedServiceType: record.serviceType,
+      dueDate: record.nextDueDate,
+      dueMileage: record.nextDueMileage,
+      status: "healthy",
+      leadTime: 14,
+      snoozedUntil: "",
+      lastDoneDate: record.performedAt,
+      lastDoneMileage: record.odometer
+    });
+    return;
+  }
+
+  // Back-filling an older service must not undo a newer one.
+  if (reminder.lastDoneDate && record.performedAt < reminder.lastDoneDate) return;
+  const odometer = record.odometer || (record.performedAt === TODAY ? getVehicle(record.vehicleId)?.currentOdometer : "");
+  if (hasNext) {
+    rollReminder(reminder, record.performedAt, odometer);
+    reminder.dueDate = record.nextDueDate;
+    reminder.dueMileage = record.nextDueMileage;
+  } else if (isRepeating(reminder)) {
+    rollReminder(reminder, record.performedAt, odometer);
+  } else if (reminderId) {
+    state.reminders = state.reminders.filter((item) => item.id !== reminderId);
   }
 }
 
 function completeReminder(reminderId) {
   const reminder = getReminder(reminderId);
-  if (reminder && reminder.recurring && (num(reminder.intervalDays) || num(reminder.intervalMileage))) {
-    const vehicle = getVehicle(reminder.vehicleId);
-    reminder.lastDoneDate = TODAY;
-    reminder.lastDoneMileage = vehicle ? vehicle.currentOdometer : "";
-    if (num(reminder.intervalDays)) {
-      const next = new Date(`${TODAY}T00:00:00`);
-      next.setDate(next.getDate() + num(reminder.intervalDays));
-      reminder.dueDate = next.toISOString().slice(0, 10);
-    }
-    if (num(reminder.intervalMileage) && vehicle) {
-      reminder.dueMileage = num(vehicle.currentOdometer) + num(reminder.intervalMileage);
-    }
-    reminder.snoozedUntil = "";
-    enqueueSync("reminder.completed", { reminderId, rolledForward: true });
-    saveState();
-    render();
-    showToast(`Done. Next due ${reminder.dueDate ? formatDate(reminder.dueDate) : `${reminder.dueMileage} ${state.user.unitDistance}`}.`);
-    return;
+  if (!reminder) return;
+  pendingUndo = { reminders: structuredClone(state.reminders) };
+  let message = "Reminder done.";
+  if (isRepeating(reminder)) {
+    rollReminder(reminder, TODAY, getVehicle(reminder.vehicleId)?.currentOdometer);
+    message = `Done. Next due ${reminder.dueDate ? formatDate(reminder.dueDate) : `at ${distanceText(reminder.dueMileage)}`}.`;
+  } else {
+    state.reminders = state.reminders.filter((item) => item.id !== reminderId);
   }
-  state.reminders = state.reminders.filter((item) => item.id !== reminderId);
   enqueueSync("reminder.completed", { reminderId });
   saveState();
   render();
-  showToast("Reminder marked complete.");
+  showUndoToast(message);
 }
 
 // Fraction of the interval (date or mileage, whichever is further along)
@@ -1694,6 +1800,19 @@ function reminderProgress(reminder) {
   return Math.min(1, Math.max(0, Math.max(...fractions)));
 }
 
+const MODAL_TITLES = {
+  quickAddModal: "What do you want to add?",
+  vehicleModal: "Add vehicle",
+  maintenanceModal: "Log service",
+  fuelModal: "Add fill-up",
+  expenseModal: "Add expense",
+  reminderModal: "Add reminder",
+  serviceCenterModal: "Add service center",
+  odometerModal: "Update odometer",
+  tripModal: "Add trip",
+  documentModal: "Add document"
+};
+
 document.addEventListener("click", (event) => {
   const nav = event.target.closest("[data-nav]");
   if (nav) {
@@ -1704,16 +1823,8 @@ document.addEventListener("click", (event) => {
   const modalTrigger = event.target.closest("[data-open-modal]");
   if (modalTrigger) {
     const templateId = modalTrigger.dataset.openModal;
-    if ((templateId === "maintenanceModal" || templateId === "reminderModal") && !requireVehicles(templateId === "maintenanceModal" ? "log maintenance" : "add a reminder")) {
-      return;
-    }
-    const titleMap = {
-      vehicleModal: "Add vehicle",
-      maintenanceModal: "Log maintenance",
-      reminderModal: "Add reminder",
-      serviceCenterModal: "Save service center"
-    };
-    openModal(templateId, titleMap[templateId] || "Add item");
+    if (!["quickAddModal", "vehicleModal", "serviceCenterModal"].includes(templateId) && !requireVehicles()) return;
+    openModal(templateId, MODAL_TITLES[templateId] || "Add");
     return;
   }
 
@@ -1721,6 +1832,13 @@ document.addEventListener("click", (event) => {
   if (filterChip) {
     maintenanceFilter = filterChip.dataset.maintenanceFilter;
     renderMaintenance();
+    return;
+  }
+
+  const tabChip = event.target.closest("[data-fuel-tab]");
+  if (tabChip) {
+    fuelTab = tabChip.dataset.fuelTab;
+    renderFuel();
     return;
   }
 
@@ -1750,23 +1868,13 @@ document.addEventListener("click", (event) => {
   }
 });
 
-document.getElementById("addVehicleInline").addEventListener("click", () => openModal("vehicleModal", "Add vehicle"));
 document.getElementById("closeModal").addEventListener("click", closeModal);
 els.exportDataButton.addEventListener("click", exportData);
 els.importDataButton.addEventListener("click", () => els.importDataInput.click());
 els.importDataInput.addEventListener("change", (event) => importData(event.target.files[0]));
-document.getElementById("completeNextReminder").addEventListener("click", () => {
-  if (!state.reminders.length) {
-    showToast("No reminders to complete yet.");
-    return;
-  }
-  const next = state.reminders
-    .map((reminder) => ({ ...reminder, computedStatus: computeReminderStatus(reminder) }))
-    .sort((a, b) => {
-      const order = { overdue: 0, "due-soon": 1, healthy: 2 };
-      return order[a.computedStatus] - order[b.computedStatus];
-    })[0];
-  if (next) completeReminder(next.id);
+document.getElementById("maintenanceSearch").addEventListener("input", (event) => {
+  maintenanceQuery = event.target.value;
+  renderMaintenance();
 });
 
 els.vehicleSelect.addEventListener("change", (event) => {
@@ -1780,7 +1888,7 @@ if (els.unitSelect) {
     state.user.unitDistance = event.target.value;
     saveState();
     render();
-    showToast(`Distances now shown in ${state.user.unitDistance}.`);
+    showToast(`Unit set to ${state.user.unitDistance}. Saved numbers are not converted.`);
   });
 }
 
@@ -1797,7 +1905,7 @@ if (els.currencySelect) {
     state.user.currency = event.target.value;
     saveState();
     render();
-    showToast(`Costs now shown in ${state.user.currency}.`);
+    showToast(`Currency set to ${state.user.currency}. Saved amounts are not converted.`);
   });
 }
 
@@ -1809,6 +1917,19 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     closeModal();
   }
+});
+
+window.addEventListener("popstate", (event) => {
+  if (modalIsOpen()) hideModal();
+  const view = event.state?.view || "dashboard";
+  if (view !== state.activeView) showView(view);
+});
+
+// The app can stay open for days; refresh "today" when it comes back.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || TODAY === localDate()) return;
+  TODAY = localDate();
+  render();
 });
 
 window.addEventListener("online", () => {
@@ -1826,4 +1947,5 @@ if ("serviceWorker" in navigator) {
   });
 }
 
-render();
+// features.js loads after this file, so wait until every script has run.
+document.addEventListener("DOMContentLoaded", () => boot());

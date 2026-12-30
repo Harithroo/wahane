@@ -4,272 +4,354 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0e1511">
-  <meta name="description" content="A mobile-first vehicle maintenance command center for tracking vehicles, service history, reminders, and service centers.">
+  <meta name="description" content="Track your vehicle's services, fuel, costs, documents and reminders. Works offline and keeps your data on your device.">
   <title>Wahane</title>
   <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./public/icon-192.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet" crossorigin="anonymous">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
   <div class="app-shell">
     <header class="topbar surface">
-      <div class="brand-lockup">
+      <button class="brand-lockup" type="button" data-nav="dashboard" aria-label="Wahane home">
         <span class="material-symbols-outlined brand-icon" aria-hidden="true">directions_car</span>
-        <div>
-          <p class="eyebrow">Vehicle Command Center</p>
-          <h1>Wahane</h1>
-        </div>
-      </div>
+        <h1>Wahane</h1>
+      </button>
+      <nav class="desktop-nav" aria-label="Primary">
+        <button class="nav-item" type="button" data-nav="dashboard">Home</button>
+        <button class="nav-item" type="button" data-nav="fuel">Fuel</button>
+        <button class="nav-item" type="button" data-nav="maintenance">Service</button>
+        <button class="nav-item" type="button" data-nav="reminders">Reminders</button>
+        <button class="nav-item" type="button" data-nav="stats">Stats</button>
+        <button class="nav-item" type="button" data-nav="more">More</button>
+      </nav>
       <div class="topbar-actions">
-        <nav class="desktop-nav" aria-label="Primary">
-          <button class="nav-item active" type="button" data-nav="dashboard">Dashboard</button>
-          <button class="nav-item" type="button" data-nav="vehicles">Vehicles</button>
-          <button class="nav-item" type="button" data-nav="fuel">Fuel</button>
-          <button class="nav-item" type="button" data-nav="maintenance">Maintenance</button>
-          <button class="nav-item" type="button" data-nav="stats">Stats</button>
-          <button class="nav-item" type="button" data-nav="reminders">Reminders</button>
-          <button class="nav-item" type="button" data-nav="service-centers">Centers</button>
-        </nav>
+        <select id="vehicleSelect" aria-label="Active vehicle"></select>
+        <button class="primary-button desktop-add" type="button" data-open-modal="quickAddModal">Add</button>
       </div>
     </header>
 
     <main class="app-main">
-      <section class="hero surface" id="heroSection">
-        <div class="hero-copy">
-          <p class="eyebrow">Stay ahead of maintenance</p>
-          <h2 id="heroHeadline">Everything your vehicles need, in one place.</h2>
-          <p id="heroSummary">Track service records, reminders, and trusted shops even while offline.</p>
-        </div>
-        <div class="hero-actions">
-          <button class="primary-button" type="button" data-open-modal="vehicleModal">Add Vehicle</button>
-          <button class="secondary-button" type="button" data-open-modal="maintenanceModal">Log Service</button>
-        </div>
-        <div class="hero-data-strip" id="heroDataStrip"></div>
+      <section class="demo-banner" id="demoBanner" hidden>
+        <span>You're looking at sample data.</span>
+        <button class="text-button" type="button" data-action="clear-demo">Clear it and add my vehicle</button>
       </section>
 
-      <section class="vehicle-switcher surface">
-        <div class="vehicle-summary">
-          <p class="eyebrow">Active Vehicle</p>
-          <h3 id="activeVehicleName">No vehicle yet</h3>
-          <p class="switcher-caption" id="activeVehicleMeta">Add a vehicle to start tailored reminders and history.</p>
-        </div>
-        <div class="vehicle-switcher-actions">
-          <select id="vehicleSelect" aria-label="Select vehicle"></select>
-          <button class="ghost-button" type="button" id="addVehicleInline">New</button>
-        </div>
-      </section>
-
-      <section class="view active" data-view="dashboard">
-        <div class="section-grid">
+      <section class="view" data-view="dashboard">
+        <div id="vehicleHero"></div>
+        <div class="section-grid" id="dashboardGrid">
           <article class="surface section-card">
             <div class="section-header">
-              <div>
-                <p class="eyebrow">Needs Attention</p>
-                <h3>Due and overdue</h3>
-              </div>
-              <button class="text-button" type="button" data-nav="reminders">See all</button>
+              <h3>Needs attention</h3>
+              <button class="text-button" type="button" data-nav="reminders">All reminders</button>
             </div>
             <div id="attentionList" class="stack-list"></div>
           </article>
-
           <article class="surface section-card">
             <div class="section-header">
-              <div>
-                <p class="eyebrow">Recent Work</p>
-                <h3>Latest maintenance</h3>
-              </div>
+              <h3>Recent service</h3>
               <button class="text-button" type="button" data-nav="maintenance">History</button>
             </div>
             <div id="recentMaintenanceList" class="stack-list"></div>
           </article>
-
-          <article class="surface section-card">
+          <article class="surface section-card" id="garageCard">
             <div class="section-header">
-              <div>
-                <p class="eyebrow">Shortcuts</p>
-                <h3>Quick actions</h3>
-              </div>
-            </div>
-            <div class="quick-actions">
-              <button class="quick-action" type="button" data-open-modal="fuelModal">Add Fill-up</button>
-              <button class="quick-action" type="button" data-open-modal="expenseModal">Add Expense</button>
-              <button class="quick-action" type="button" data-open-modal="maintenanceModal">Oil Change</button>
-              <button class="quick-action" type="button" data-open-modal="reminderModal">Add Reminder</button>
-              <button class="quick-action" type="button" data-open-modal="serviceCenterModal">Save Shop</button>
-              <button class="quick-action" type="button" id="completeNextReminder">Mark Next Done</button>
-            </div>
-          </article>
-
-          <article class="surface section-card">
-            <div class="section-header">
-              <div>
-                <p class="eyebrow">Fleet Snapshot</p>
-                <h3>Vehicle status</h3>
-              </div>
+              <h3>Your garage</h3>
               <button class="text-button" type="button" data-nav="vehicles">Manage</button>
             </div>
-            <div id="vehicleStatusCards" class="card-list"></div>
-          </article>
-
-          <article class="surface section-card">
-            <div class="section-header">
-              <div>
-                <p class="eyebrow">Saved Centers</p>
-                <h3>Trusted shops</h3>
-              </div>
-              <button class="text-button" type="button" data-nav="service-centers">Directory</button>
-            </div>
-            <div id="serviceCenterShortcuts" class="stack-list"></div>
+            <div id="vehicleStatusCards" class="stack-list"></div>
           </article>
         </div>
       </section>
 
-      <section class="view" data-view="vehicles">
-        <div class="section-header page-header">
-          <div>
-            <p class="eyebrow">Vehicles</p>
-            <h2>Manage your garage</h2>
-          </div>
-          <button class="primary-button" type="button" data-open-modal="vehicleModal">Add Vehicle</button>
+      <section class="view" data-view="fuel">
+        <div class="page-header">
+          <h2>Fuel and expenses</h2>
+          <button class="primary-button" type="button" id="fuelAddButton" data-open-modal="fuelModal">Add fill-up</button>
         </div>
-        <div id="vehiclesViewList" class="card-list"></div>
+        <div id="fuelInsights" class="insights-grid"></div>
+        <div id="fuelTabs" class="filter-chips"></div>
+        <div id="fuelViewList" class="stack-list spacious"></div>
+        <div id="expensesViewList" class="stack-list spacious"></div>
       </section>
 
       <section class="view" data-view="maintenance">
-        <div class="section-header page-header">
-          <div>
-            <p class="eyebrow">Maintenance</p>
-            <h2>Service history</h2>
-          </div>
-          <button class="primary-button" type="button" data-open-modal="maintenanceModal">Log Service</button>
+        <div class="page-header">
+          <h2>Service history</h2>
+          <button class="primary-button" type="button" data-open-modal="maintenanceModal">Log service</button>
         </div>
         <div id="maintenanceInsights" class="insights-grid"></div>
+        <input type="search" id="maintenanceSearch" class="search-input" placeholder="Search services, notes or shops" aria-label="Search services, notes or shops">
         <div id="maintenanceFilters" class="filter-chips"></div>
         <div id="maintenanceViewList" class="stack-list spacious"></div>
       </section>
 
-      <section class="view" data-view="fuel">
-        <div class="section-header page-header">
-          <div>
-            <p class="eyebrow">Fuel &amp; Expenses</p>
-            <h2>Fill-ups and running costs</h2>
-          </div>
-          <button class="primary-button" type="button" data-open-modal="fuelModal">Add Fill-up</button>
+      <section class="view" data-view="more">
+        <div class="page-header">
+          <h2>More</h2>
         </div>
-        <div id="fuelInsights" class="insights-grid"></div>
-        <div id="fuelViewList" class="stack-list spacious"></div>
-        <div class="section-header page-header">
-          <div>
-            <p class="eyebrow">Other Expenses</p>
-            <h2>Tyres, insurance, tax &amp; more</h2>
-          </div>
-          <button class="secondary-button" type="button" data-open-modal="expenseModal">Add Expense</button>
+        <h3 class="menu-heading">Track</h3>
+        <div class="menu-list surface">
+          <button class="menu-item" type="button" data-nav="reminders"><span class="material-symbols-outlined" aria-hidden="true">notifications</span><span><strong>Reminders</strong><small>Services and renewals coming up</small></span><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></button>
+          <button class="menu-item" type="button" data-nav="stats"><span class="material-symbols-outlined" aria-hidden="true">insights</span><span><strong>Stats and spending</strong><small>Where the money goes</small></span><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></button>
+          <button class="menu-item" type="button" data-nav="trips"><span class="material-symbols-outlined" aria-hidden="true">route</span><span><strong>Trips</strong><small>Record drives with GPS or by hand</small></span><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></button>
+          <button class="menu-item" type="button" data-nav="documents"><span class="material-symbols-outlined" aria-hidden="true">description</span><span><strong>Documents</strong><small>Licence, insurance, emission test</small></span><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></button>
         </div>
-        <div id="expensesViewList" class="stack-list spacious"></div>
+        <h3 class="menu-heading">Help</h3>
+        <div class="menu-list surface">
+          <button class="menu-item" type="button" data-nav="diagnose"><span class="material-symbols-outlined" aria-hidden="true">troubleshoot</span><span><strong>Something wrong?</strong><small>Describe a noise, smell or fault</small></span><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></button>
+          <button class="menu-item" type="button" data-nav="warning-lights"><span class="material-symbols-outlined" aria-hidden="true">warning</span><span><strong>Warning lights</strong><small>What each light means and what to do</small></span><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></button>
+        </div>
+        <h3 class="menu-heading">Manage</h3>
+        <div class="menu-list surface">
+          <button class="menu-item" type="button" data-nav="vehicles"><span class="material-symbols-outlined" aria-hidden="true">garage</span><span><strong>Vehicles</strong><small>Add, edit or switch</small></span><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></button>
+          <button class="menu-item" type="button" data-nav="service-centers"><span class="material-symbols-outlined" aria-hidden="true">storefront</span><span><strong>Service centers</strong><small>Shops you trust</small></span><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></button>
+          <button class="menu-item" type="button" data-nav="resale"><span class="material-symbols-outlined" aria-hidden="true">sell</span><span><strong>Resale readiness</strong><small>Check your records and share the history</small></span><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></button>
+          <button class="menu-item" type="button" data-nav="settings"><span class="material-symbols-outlined" aria-hidden="true">settings</span><span><strong>Settings and backup</strong><small>Theme, text size, currency, export</small></span><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></button>
+        </div>
+
       </section>
 
       <section class="view" data-view="stats">
-        <div class="section-header page-header">
-          <div>
-            <p class="eyebrow">Stats &amp; Charts</p>
-            <h2>Vehicle statistics</h2>
-          </div>
+        <div class="page-header">
+          <button class="icon-button" type="button" data-nav="more" aria-label="Back to More"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button><h2>Stats</h2>
           <select id="statsRangeSelect" aria-label="Stats time range">
-            <option value="all">All Time</option>
-            <option value="ytd">This Year</option>
-            <option value="12m">Last 12 Months</option>
-            <option value="90d">Last 90 Days</option>
-            <option value="30d">Last 30 Days</option>
+            <option value="all">All time</option>
+            <option value="ytd">This year</option>
+            <option value="12m">Last 12 months</option>
+            <option value="90d">Last 90 days</option>
+            <option value="30d">Last 30 days</option>
           </select>
         </div>
-        <p class="switcher-caption" id="statsRangeCaption"></p>
+        <p class="hint" id="statsRangeCaption"></p>
+        <div id="statsCharts" class="charts-grid"></div>
         <div id="statsContent" class="stats-groups"></div>
       </section>
 
       <section class="view" data-view="reminders">
-        <div class="section-header page-header">
-          <div>
-            <p class="eyebrow">Reminders</p>
-            <h2>Date and mileage alerts</h2>
-          </div>
-          <button class="primary-button" type="button" data-open-modal="reminderModal">New Reminder</button>
+        <div class="page-header">
+          <button class="icon-button" type="button" data-nav="more" aria-label="Back to More"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button><h2>Reminders</h2>
+          <button class="primary-button" type="button" data-open-modal="reminderModal">New</button>
         </div>
+        <button class="ghost-button with-icon calendar-export" type="button" data-action="export-calendar"><span class="material-symbols-outlined" aria-hidden="true">calendar_add_on</span>Add due dates to my calendar</button>
         <div id="remindersViewList" class="stack-list spacious"></div>
       </section>
 
+      <section class="view" data-view="trips">
+        <div class="page-header">
+          <button class="icon-button" type="button" data-nav="more" aria-label="Back to More"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button><h2>Trips</h2>
+          <button class="ghost-button" type="button" data-open-modal="tripModal">Add by hand</button>
+        </div>
+        <article class="surface section-card" id="tripRecorder"></article>
+        <div id="tripInsights" class="insights-grid"></div>
+        <div id="tripsViewList" class="stack-list spacious"></div>
+      </section>
+
+      <section class="view" data-view="documents">
+        <div class="page-header">
+          <button class="icon-button" type="button" data-nav="more" aria-label="Back to More"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button><h2>Documents</h2>
+          <button class="primary-button" type="button" data-open-modal="documentModal">Add</button>
+        </div>
+        <div id="documentsViewList" class="stack-list spacious"></div>
+      </section>
+
+      <section class="view" data-view="diagnose">
+        <div class="page-header">
+          <button class="icon-button" type="button" data-nav="more" aria-label="Back to More"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button><h2>Something wrong?</h2>
+        </div>
+        <p class="hint">Describe what you hear, smell or feel. This is general guidance that works offline, not a diagnosis. If the vehicle feels unsafe, stop driving.</p>
+        <input type="search" id="diagnoseSearch" class="search-input" placeholder="e.g. squeaking when braking" aria-label="e.g. squeaking when braking">
+        <div id="diagnoseList" class="stack-list spacious"></div>
+      </section>
+
+      <section class="view" data-view="warning-lights">
+        <div class="page-header">
+          <button class="icon-button" type="button" data-nav="more" aria-label="Back to More"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button><h2>Warning lights</h2>
+        </div>
+        <p class="hint">Symbols differ a little between makes. Your owner's manual has the final word.</p>
+        <input type="search" id="lightSearch" class="search-input" placeholder="Search, e.g. oil or battery" aria-label="Search, e.g. oil or battery">
+        <div id="lightFilters" class="filter-chips"></div>
+        <div id="lightList" class="stack-list spacious"></div>
+      </section>
+
+      <section class="view" data-view="resale">
+        <div class="page-header">
+          <button class="icon-button" type="button" data-nav="more" aria-label="Back to More"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button><h2>Resale readiness</h2>
+        </div>
+        <div id="resaleContent"></div>
+      </section>
+
+      <section class="view" data-view="vehicles">
+        <div class="page-header">
+          <button class="icon-button" type="button" data-nav="more" aria-label="Back to More"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button><h2>Vehicles</h2>
+          <button class="primary-button" type="button" data-open-modal="vehicleModal">Add</button>
+        </div>
+        <div id="vehiclesViewList" class="card-list"></div>
+      </section>
+
       <section class="view" data-view="service-centers">
-        <div class="section-header page-header">
-          <div>
-            <p class="eyebrow">Service Centers</p>
-            <h2>Saved places</h2>
-          </div>
-          <button class="primary-button" type="button" data-open-modal="serviceCenterModal">Add Center</button>
+        <div class="page-header">
+          <button class="icon-button" type="button" data-nav="more" aria-label="Back to More"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button><h2>Service centers</h2>
+          <button class="primary-button" type="button" data-open-modal="serviceCenterModal">Add</button>
         </div>
         <div id="serviceCentersViewList" class="stack-list spacious"></div>
       </section>
 
-      <section class="data-hub surface">
-        <div class="section-header">
-          <div>
-            <p class="eyebrow">Data Tools</p>
-            <h3>Backup, restore, and preferences</h3>
+      <section class="view" data-view="settings">
+        <div class="page-header">
+          <button class="icon-button" type="button" data-nav="more" aria-label="Back to More"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button><h2>Settings and backup</h2>
+        </div>
+        <article class="surface section-card settings-card">
+          <h3>Appearance</h3>
+          <div class="setting-row"><span id="set-theme">Theme</span><div class="segmented" role="group" aria-labelledby="set-theme"><button type="button" data-pref="theme" data-value="dark">Dark</button><button type="button" data-pref="theme" data-value="light">Light</button><button type="button" data-pref="theme" data-value="system">Auto</button></div></div>
+          <div class="setting-row"><span id="set-textSize">Text size</span><div class="segmented" role="group" aria-labelledby="set-textSize"><button type="button" data-pref="textSize" data-value="small">Small</button><button type="button" data-pref="textSize" data-value="normal">Normal</button><button type="button" data-pref="textSize" data-value="large">Large</button><button type="button" data-pref="textSize" data-value="xlarge">Extra large</button></div></div>
+          <div class="setting-row"><span id="set-accent">Colour</span><div class="segmented" role="group" aria-labelledby="set-accent"><button type="button" data-pref="accent" data-value="emerald">Green</button><button type="button" data-pref="accent" data-value="blue">Blue</button><button type="button" data-pref="accent" data-value="amber">Amber</button><button type="button" data-pref="accent" data-value="violet">Violet</button></div></div>
+        </article>
+        <article class="surface section-card settings-card">
+          <h3>Units</h3>
+          <label class="setting-row">Distance
+            <select id="unitSelect"><option value="km">Kilometres</option><option value="mi">Miles</option></select>
+          </label>
+          <label class="setting-row">Currency
+            <select id="currencySelect"><option>LKR</option><option>USD</option><option>EUR</option><option>GBP</option><option>INR</option><option>AUD</option><option>JPY</option></select>
+          </label>
+        </article>
+        <article class="surface section-card settings-card">
+          <h3>Your data</h3>
+          <p class="hint">Everything is stored only on this device. Export a backup now and then so you don't lose it with your phone. Backups include receipts and documents.</p>
+          <div class="data-actions">
+            <button class="primary-button" id="exportDataButton" type="button">Export backup</button>
+            <button class="ghost-button" id="importDataButton" type="button">Import backup or CSV</button>
+            <button class="ghost-button danger-button" type="button" data-action="erase">Erase everything</button>
           </div>
-        </div>
-        <div class="data-actions data-actions-panel">
-          <button class="ghost-button" id="exportDataButton" type="button">Export Data</button>
-          <button class="ghost-button" id="importDataButton" type="button">Import Data</button>
-          <select id="unitSelect" class="currency-select" aria-label="Distance unit">
-            <option value="km">km</option>
-            <option value="mi">mi</option>
-          </select>
-          <select id="currencySelect" class="currency-select" aria-label="Display currency">
-            <option value="LKR">LKR</option>
-            <option value="USD">USD</option>
-            <option value="EUR">EUR</option>
-            <option value="GBP">GBP</option>
-            <option value="INR">INR</option>
-            <option value="AUD">AUD</option>
-            <option value="JPY">JPY</option>
-          </select>
           <input id="importDataInput" type="file" accept=".json,.csv,application/json,text/csv" hidden>
-        </div>
+        </article>
       </section>
     </main>
-
   </div>
 
   <nav class="bottom-nav" aria-label="Primary mobile navigation">
-    <button class="tab-item active" type="button" data-nav="dashboard"><span class="material-symbols-outlined" aria-hidden="true">home</span>Home</button>
+    <button class="tab-item" type="button" data-nav="dashboard"><span class="material-symbols-outlined" aria-hidden="true">home</span>Home</button>
     <button class="tab-item" type="button" data-nav="fuel"><span class="material-symbols-outlined" aria-hidden="true">local_gas_station</span>Fuel</button>
+    <button class="tab-add" type="button" data-open-modal="quickAddModal" aria-label="Add a record"><span class="material-symbols-outlined" aria-hidden="true">add</span></button>
     <button class="tab-item" type="button" data-nav="maintenance"><span class="material-symbols-outlined" aria-hidden="true">build</span>Service</button>
-    <button class="tab-item" type="button" data-nav="stats"><span class="material-symbols-outlined" aria-hidden="true">insights</span>Stats</button>
-    <button class="tab-item" type="button" data-nav="reminders"><span class="material-symbols-outlined" aria-hidden="true">notifications</span>Alerts</button>
+    <button class="tab-item" type="button" data-nav="more"><span class="material-symbols-outlined" aria-hidden="true">menu</span>More</button>
   </nav>
 
   <div class="modal-backdrop hidden" id="modalRoot">
-    <div class="modal-panel surface" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-      <div class="section-header">
-        <div>
-          <p class="eyebrow">Quick entry</p>
-          <p class="modal-mode" id="modalModeLabel">Create new</p>
-          <h2 id="modalTitle">Add item</h2>
-        </div>
-        <button class="ghost-button" id="closeModal" type="button">Close</button>
+    <div class="modal-panel surface" role="dialog" aria-modal="true" aria-labelledby="modalTitle" tabindex="-1">
+      <div class="modal-header">
+        <h2 id="modalTitle">Add item</h2>
+        <button class="icon-button" id="closeModal" type="button" aria-label="Close"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
       </div>
       <div id="modalContent"></div>
     </div>
   </div>
 
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+  <div id="printReport"></div>
+
+  <template id="quickAddModal">
+    <div class="quick-actions">
+      <button class="quick-action" type="button" data-open-modal="fuelModal"><span class="material-symbols-outlined" aria-hidden="true">local_gas_station</span>Fill-up</button>
+      <button class="quick-action" type="button" data-open-modal="maintenanceModal"><span class="material-symbols-outlined" aria-hidden="true">build</span>Service or repair</button>
+      <button class="quick-action" type="button" data-open-modal="expenseModal"><span class="material-symbols-outlined" aria-hidden="true">receipt_long</span>Expense</button>
+      <button class="quick-action" type="button" data-open-modal="odometerModal"><span class="material-symbols-outlined" aria-hidden="true">speed</span>Odometer</button>
+      <button class="quick-action" type="button" data-open-modal="reminderModal"><span class="material-symbols-outlined" aria-hidden="true">notifications</span>Reminder</button>
+      <button class="quick-action" type="button" data-open-modal="documentModal"><span class="material-symbols-outlined" aria-hidden="true">description</span>Document</button>
+      <button class="quick-action" type="button" data-nav="trips"><span class="material-symbols-outlined" aria-hidden="true">route</span>Trip</button>
+      <button class="quick-action" type="button" data-open-modal="vehicleModal"><span class="material-symbols-outlined" aria-hidden="true">directions_car</span>Vehicle</button>
+    </div>
+  </template>
+
+  <template id="odometerModal">
+    <form class="form-grid" id="odometerForm">
+      <label class="full-width">
+        Vehicle
+        <select name="vehicleId" required></select>
+      </label>
+      <label class="full-width">
+        Reading on the dash
+        <input class="big-input" name="odometer" type="number" inputmode="decimal" min="0" step="0.1" required>
+        <small class="hint" data-odometer-hint></small>
+      </label>
+      <button class="primary-button" type="submit">Update odometer</button>
+    </form>
+  </template>
+
+  <template id="tripModal">
+    <form class="form-grid" id="tripForm">
+      <label>
+        Vehicle
+        <select name="vehicleId" required></select>
+      </label>
+      <label>
+        Date
+        <input name="date" type="date" required>
+      </label>
+      <label>
+        <span>Distance (<span data-unit></span>)</span>
+        <input name="distance" type="number" inputmode="decimal" min="0.1" step="0.1" required>
+      </label>
+      <label>
+        Purpose
+        <select name="purpose"><option>Personal</option><option>Work</option><option>Commute</option></select>
+      </label>
+      <label class="full-width">
+        Notes
+        <input name="notes" placeholder="Colombo to Kandy">
+      </label>
+      <label class="checkbox-label full-width" data-create-only>
+        <input name="addToOdometer" type="checkbox" checked> Add this distance to the odometer
+      </label>
+      <button class="primary-button" type="submit">Save trip</button>
+    </form>
+  </template>
+
+  <template id="documentModal">
+    <form class="form-grid" id="documentForm">
+      <label>
+        Vehicle
+        <select name="vehicleId" required></select>
+      </label>
+      <label>
+        Type
+        <select name="docType"><option>Insurance</option><option>Revenue licence</option><option>Emission test</option><option>Registration</option><option>Driving licence</option><option>Warranty</option><option>Other</option></select>
+      </label>
+      <label>
+        Number or reference
+        <input name="number" autocomplete="off">
+      </label>
+      <label>
+        Expires on
+        <input name="expiryDate" type="date">
+      </label>
+      <label>
+        Warn me this many days before
+        <input name="leadTime" type="number" inputmode="numeric" min="0" value="30">
+      </label>
+      <label>
+        Notes
+        <input name="notes">
+      </label>
+      <div class="attach full-width" data-attach="attachmentId">
+        <input type="hidden" name="attachmentId">
+        <label class="ghost-button with-icon attach-button"><span class="material-symbols-outlined" aria-hidden="true">photo_camera</span><span>Add photo or PDF</span><input class="visually-hidden" type="file" accept="image/*,application/pdf" data-attach-input></label>
+        <span class="attach-status" role="status"></span>
+        <button class="text-button danger-button" type="button" data-attach-remove hidden>Remove</button>
+      </div>
+      <button class="primary-button" type="submit">Save document</button>
+    </form>
+  </template>
 
   <template id="vehicleModal">
     <form class="form-grid" id="vehicleForm">
       <label>
-        Nickname
-        <input name="nickname" placeholder="Daily Driver" required>
+        Type
+        <select name="vehicleType"><option>Car</option><option>SUV</option><option>Van</option><option>Motorcycle</option><option>Three-wheeler</option><option>Truck</option></select>
       </label>
       <label>
         Make
@@ -280,34 +362,64 @@
         <input name="model" placeholder="Corolla" required>
       </label>
       <label>
-        Year
-        <input name="year" type="number" min="1950" max="2100" placeholder="2021" required>
+        Current odometer
+        <input name="currentOdometer" type="number" inputmode="decimal" min="0" step="0.1" placeholder="24500" required>
       </label>
-      <label>
-        Plate / ID
-        <input name="plate" placeholder="ABC-1234">
-      </label>
-      <label>
-        Fuel Type
-        <input name="fuelType" placeholder="Gasoline, Diesel, EV">
-      </label>
-      <label>
-        Purchase Date
-        <input name="purchaseDate" type="date">
-      </label>
-      <label>
-        Current Odometer
-        <input name="currentOdometer" type="number" min="0" placeholder="24500" required>
-      </label>
-      <label>
-        Default service interval (days)
-        <input name="defaultIntervalDays" type="number" min="0" placeholder="180">
-      </label>
-      <label>
-        Default service interval (miles/km)
-        <input name="defaultIntervalMileage" type="number" min="0" placeholder="5000">
-      </label>
-      <button class="primary-button" type="submit">Save Vehicle</button>
+      <fieldset class="full-width form-section" data-create-only>
+        <legend>When was your last oil change?</legend>
+        <p class="hint">Optional. We'll work out when the next one is due.</p>
+        <div class="form-grid">
+          <label>
+            Date
+            <input name="lastServiceDate" type="date">
+          </label>
+          <label>
+            Odometer then
+            <input name="lastServiceOdometer" type="number" inputmode="decimal" min="0" step="0.1">
+          </label>
+        </div>
+      </fieldset>
+      <details class="full-width form-section">
+        <summary>More details</summary>
+        <div class="form-grid">
+          <label>
+            Nickname
+            <input name="nickname" placeholder="Daily driver">
+          </label>
+          <label>
+            Year
+            <input name="year" type="number" inputmode="numeric" min="1900" max="2100" placeholder="2021">
+          </label>
+          <label>
+            Plate number
+            <input name="plate" placeholder="ABC-1234">
+          </label>
+          <label>
+            Fuel type
+            <input name="fuelType" list="fuelTypes" placeholder="Petrol">
+            <datalist id="fuelTypes"><option>Petrol<option>Diesel<option>Hybrid<option>Electric</datalist>
+          </label>
+          <label>
+            Purchase date
+            <input name="purchaseDate" type="date">
+          </label>
+          <label>
+            Oil change every (days)
+            <input name="defaultIntervalDays" type="number" inputmode="numeric" min="0" value="180">
+          </label>
+          <label>
+            <span>Oil change every (<span data-unit></span>)</span>
+            <input name="defaultIntervalMileage" type="number" inputmode="numeric" min="0" value="5000">
+          </label>
+        </div>
+      </details>
+      <div class="attach full-width" data-attach="photoId">
+        <input type="hidden" name="photoId">
+        <label class="ghost-button with-icon attach-button"><span class="material-symbols-outlined" aria-hidden="true">photo_camera</span><span>Add a photo</span><input class="visually-hidden" type="file" accept="image/*" data-attach-input></label>
+        <span class="attach-status" role="status"></span>
+        <button class="text-button danger-button" type="button" data-attach-remove hidden>Remove</button>
+      </div>
+      <button class="primary-button" type="submit">Save vehicle</button>
     </form>
   </template>
 
@@ -318,14 +430,15 @@
         <select name="vehicleId" required></select>
       </label>
       <label>
-        Service Type
+        Service type
         <input name="serviceType" placeholder="Oil change" required>
       </label>
+      <div class="preset-chips full-width" data-service-presets data-create-only></div>
       <label>
         Category
         <select name="category">
           <option value="">None</option>
-          <option value="Service">Service</option>
+          <option value="Service" selected>Service</option>
           <option value="Repair">Repair</option>
         </select>
       </label>
@@ -335,29 +448,36 @@
       </label>
       <label>
         Odometer (optional)
-        <input name="odometer" type="number" min="0" placeholder="Leave blank if unknown">
+        <input name="odometer" type="number" inputmode="decimal" min="0" placeholder="Leave blank if unknown">
       </label>
       <label>
         Cost
-        <input name="totalCost" type="number" min="0" step="0.01" placeholder="89.99">
+        <input name="totalCost" type="number" inputmode="decimal" min="0" step="0.01" placeholder="8500">
       </label>
       <label>
-        Service Center
+        Service center
         <select name="serviceCenterId"></select>
       </label>
       <label>
-        Next Due Date
+        Next due date
         <input name="nextDueDate" type="date">
       </label>
       <label>
-        Next Due Mileage
-        <input name="nextDueMileage" type="number" min="0">
+        Next due odometer
+        <input name="nextDueMileage" type="number" inputmode="decimal" min="0">
       </label>
+      <p class="hint full-width" data-next-hint hidden></p>
       <label class="full-width">
         Notes
         <textarea name="notes" rows="4" placeholder="Filter replaced, tire pressure checked"></textarea>
       </label>
-      <button class="primary-button" type="submit">Save Record</button>
+      <div class="attach full-width" data-attach="attachmentId">
+        <input type="hidden" name="attachmentId">
+        <label class="ghost-button with-icon attach-button"><span class="material-symbols-outlined" aria-hidden="true">photo_camera</span><span>Add receipt</span><input class="visually-hidden" type="file" accept="image/*,application/pdf" data-attach-input></label>
+        <span class="attach-status" role="status"></span>
+        <button class="text-button danger-button" type="button" data-attach-remove hidden>Remove</button>
+      </div>
+      <button class="primary-button" type="submit">Save service</button>
     </form>
   </template>
 
@@ -373,19 +493,22 @@
       </label>
       <label>
         Odometer
-        <input name="odometer" type="number" min="0" step="0.1" placeholder="97600" required>
+        <input name="odometer" type="number" inputmode="decimal" min="0" step="0.1" placeholder="97600" required>
+        <small class="hint" data-odometer-hint></small>
       </label>
       <label>
-        Quantity (Ltr)
-        <input name="quantity" type="number" min="0" step="0.001" placeholder="16.4" required>
+        Litres
+        <input name="quantity" type="number" inputmode="decimal" min="0" step="0.001" placeholder="16.4" required>
       </label>
       <label>
-        Total Cost
-        <input name="totalCost" type="number" min="0" step="0.01" placeholder="8000">
+        Total cost
+        <input name="totalCost" type="number" inputmode="decimal" min="0" step="0.01" placeholder="8000">
+        <small class="hint" data-price-hint></small>
       </label>
       <label>
-        Filling Station
-        <input name="station" placeholder="IOC Kandy Rd">
+        Filling station
+        <input name="station" list="stationList" placeholder="IOC Kandy Rd">
+        <datalist id="stationList"></datalist>
       </label>
       <label class="checkbox-label">
         <input name="partial" type="checkbox"> Partial tank
@@ -397,7 +520,7 @@
         Notes
         <textarea name="notes" rows="2" placeholder="Optional"></textarea>
       </label>
-      <button class="primary-button" type="submit">Save Fill-up</button>
+      <button class="primary-button" type="submit">Save fill-up</button>
     </form>
   </template>
 
@@ -408,7 +531,7 @@
         <select name="vehicleId" required></select>
       </label>
       <label>
-        Expense Type
+        Expense type
         <select name="expenseType">
           <option>Tyres</option>
           <option>Insurance</option>
@@ -427,21 +550,27 @@
       </label>
       <label>
         Odometer (optional)
-        <input name="odometer" type="number" min="0">
+        <input name="odometer" type="number" inputmode="decimal" min="0">
       </label>
       <label>
         Cost
-        <input name="totalCost" type="number" min="0" step="0.01" required>
+        <input name="totalCost" type="number" inputmode="decimal" min="0" step="0.01" required>
       </label>
       <label>
-        Place / Vendor
-        <input name="vendor" placeholder="KUSUM TYRES">
+        Place or vendor
+        <input name="vendor" placeholder="Kusum Tyres">
       </label>
       <label class="full-width">
         Notes
         <textarea name="notes" rows="2" placeholder="Optional"></textarea>
       </label>
-      <button class="primary-button" type="submit">Save Expense</button>
+      <div class="attach full-width" data-attach="attachmentId">
+        <input type="hidden" name="attachmentId">
+        <label class="ghost-button with-icon attach-button"><span class="material-symbols-outlined" aria-hidden="true">photo_camera</span><span>Add receipt</span><input class="visually-hidden" type="file" accept="image/*,application/pdf" data-attach-input></label>
+        <span class="attach-status" role="status"></span>
+        <button class="text-button danger-button" type="button" data-attach-remove hidden>Remove</button>
+      </div>
+      <button class="primary-button" type="submit">Save expense</button>
     </form>
   </template>
 
@@ -452,27 +581,27 @@
         <select name="vehicleId" required></select>
       </label>
       <label>
-        Reminder Title
+        Reminder
         <input name="title" placeholder="Registration renewal" required>
       </label>
       <label>
-        Related Service Type
+        Kind of service
         <input name="relatedServiceType" placeholder="Inspection">
       </label>
       <label>
-        Due Date
+        Due date
         <input name="dueDate" type="date">
       </label>
       <label>
-        Due Mileage
-        <input name="dueMileage" type="number" min="0">
+        Due at odometer
+        <input name="dueMileage" type="number" inputmode="decimal" min="0">
       </label>
       <label>
-        Lead Time (days)
-        <input name="leadTime" type="number" min="0" value="7">
+        Warn me this many days before
+        <input name="leadTime" type="number" inputmode="decimal" min="0" value="7">
       </label>
       <label>
-        Snoozed Until
+        Snoozed until
         <input name="snoozedUntil" type="date">
       </label>
       <label class="checkbox-label">
@@ -480,13 +609,13 @@
       </label>
       <label>
         Repeat every (days)
-        <input name="intervalDays" type="number" min="0" placeholder="180">
+        <input name="intervalDays" type="number" inputmode="decimal" min="0" placeholder="180">
       </label>
       <label>
         Repeat every (distance)
-        <input name="intervalMileage" type="number" min="0" placeholder="5000">
+        <input name="intervalMileage" type="number" inputmode="decimal" min="0" placeholder="5000">
       </label>
-      <button class="primary-button" type="submit">Save Reminder</button>
+      <button class="primary-button" type="submit">Save reminder</button>
     </form>
   </template>
 
@@ -508,10 +637,12 @@
         Notes
         <textarea name="notes" rows="4" placeholder="Fast with tire work, ask for Mike"></textarea>
       </label>
-      <button class="primary-button" type="submit">Save Center</button>
+      <button class="primary-button" type="submit">Save center</button>
     </form>
   </template>
 
+  <script src="./guide-data.js"></script>
   <script src="./app.js"></script>
+  <script src="./features.js"></script>
 </body>
 </html>
