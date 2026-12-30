@@ -1,7 +1,7 @@
 {
   "name": "Wahane",
   "short_name": "Wahane",
-  "description": "A local-first vehicle maintenance command center for owners with multiple vehicles.",
+  "description": "Track your vehicle's services, fuel, costs, documents and reminders. Works offline.",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#0e1511",
@@ -18,6 +18,38 @@
       "sizes": "512x512",
       "type": "image/svg+xml",
       "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Add fill-up",
+      "url": "./?add=fuel",
+      "icons": [
+        {
+          "src": "./public/icon-192.svg",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Log service",
+      "url": "./?add=service",
+      "icons": [
+        {
+          "src": "./public/icon-192.svg",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Update odometer",
+      "url": "./?add=odometer",
+      "icons": [
+        {
+          "src": "./public/icon-192.svg",
+          "sizes": "192x192"
+        }
+      ]
     }
   ]
 }
